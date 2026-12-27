@@ -1,7 +1,7 @@
 'use strict';
 /* ── Reglas de la escuela ── */
 const CUOTA = 500;
-const INICIO = 2027 * 12 + 10;   // Las mensualidades corren desde noviembre de 2027
+const INICIO = 2026 * 12 + 10;   // Las mensualidades corren desde noviembre de 2026
 const MESES_EXAMEN = 2;
 const EN_PRUEBAS = ['localhost', '127.0.0.1'].includes(location.hostname);
 const API_URL = EN_PRUEBAS ? 'http://localhost:3001' : 'https://dojang-backend-niwf.onrender.com';
