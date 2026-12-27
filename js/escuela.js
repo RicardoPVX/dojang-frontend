@@ -405,7 +405,7 @@ main.addEventListener('input', (e) => { if (e.target.id === 'buscar') { S.buscar
 ACC.mes = (t) => {
   const [s, i] = parC(t), e = estado(s, i), tit = cap(MES[i % 12]) + ' ' + Math.floor(i / 12), v = s.id;
   if (e.t === 'pagado') abreHoja(tit, nom1(s), `<div class="dato"><span>Estado</span><span class="etq e-ok">Pagado</span></div><div class="dato"><span>Fecha</span><b>${fLarga(e.f)}</b></div><div class="dato"><span>Monto</span><b class="num">${$$(e.p.total)}</b></div><button class="btn btn-peligro btn-g" data-act="quitar-mes" data-p="${e.p.id}" data-id="${esc(v)}">Quitar este pago</button>`, { volver: v });
-  else if (e.t === 'na') abreHoja(tit, nom1(s), `<p class="nota-h">No corresponde: ${i < INICIO ? 'las mensualidades empiezan en noviembre de 2027' : 'aún no ingresaba a la escuela'}.</p>`, { volver: v });
+  else if (e.t === 'na') abreHoja(tit, nom1(s), `<p class="nota-h">No corresponde: ${i < INICIO ? 'las mensualidades empiezan en noviembre de 2026' : 'aún no ingresaba a la escuela'}.</p>`, { volver: v });
   else abreHoja(tit, nom1(s), `<div class="dato"><span>Estado</span>${e.t === 'debe' ? `<span class="etq e-mal">Pendiente</span>` : '<span class="etq e-neu">Por vencer</span>'}</div><div class="dato"><span>Vence</span><b>${fLarga(e.due)}</b></div><button class="btn btn-1 btn-g" data-act="cobrar-mes" data-c="${esc(s.id)}|${i}">Cobrar ${$$(CUOTA)}</button>`, { volver: v });
 };
 ACC['cobrar-mes'] = (t) => { const [s, i] = parC(t); cobrar(s, i); pintar(); abreIns(s.id, null, true); };
