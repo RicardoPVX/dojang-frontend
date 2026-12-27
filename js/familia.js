@@ -5,7 +5,7 @@ const tutorActual = () => { const s = D.alumnos[0]; return s ? { n: s.tutor, tel
 
 function pintarFamilia() {
   const ks = D.alumnos, f = tutorActual();
-  document.title = 'Portal familiar — Dojang';
+  document.title = 'Portal para padres — MMW MDK La Industrial';
   if (!ks.length) {
     main.innerHTML = `<div class="fam"><div class="fam-t"><h1>Hola</h1><button class="cuenta" data-act="f-cuenta" aria-label="Mi cuenta">${esc(f.n[0])}</button></div><div class="card vacio">Esta cuenta todavía no tiene alumnos. Pregunta en el dojang.</div></div>`;
     return;
@@ -21,7 +21,7 @@ function pintarFamilia() {
 function estadoFam(s) {
   const pen = pendientesDe(s);
   if (pen.length) return { cir: 'bad', ic: 'cobros', t: `${$$(pen.length * CUOTA)} pendientes`, sub: `${cap(pen.map(p => MES[p.i % 12]).join(', '))}. Se pagan en el dojang y aquí aparecen en cuanto los registran.` };
-  if (HOY_I < INICIO) return { cir: 'ok', ic: 'check', t: 'Sin pagos pendientes', sub: 'Las mensualidades empiezan en noviembre de 2027.' };
+  if (HOY_I < INICIO) return { cir: 'ok', ic: 'check', t: 'Sin pagos pendientes', sub: 'Aquí aparecerán sus mensualidades en cuanto el dojang empiece a registrarlas.' };
   const e = estado(s, HOY_I), sig = HOY_I + 1;
   if (e.t === 'pagado') return { cir: 'ok', ic: 'check', t: `${cap(MES[HOY.getMonth()])} pagado`, sub: `Se registró el ${fCorta(e.f)}. El siguiente vence el ${s.dia} de ${MES[sig % 12]}.` };
   if (e.t === 'futuro') return { cir: 'ok', ic: 'check', t: 'Al corriente', sub: `${cap(MES[HOY.getMonth()])} vence el ${fCorta(e.due)}.` };
@@ -35,11 +35,11 @@ function detalleFam(s) {
   const siguePrograma = xs.find(x => x.r === 'Pendiente' && x.d >= HOY);
   const pasados = xs.filter(x => x !== siguePrograma).slice(0, 4);
   return `<div class="card"><div class="estado-fam"><span class="cir" style="background:var(--${st.cir}-bg);color:var(--${st.cir})">${ico(st.ic, 19)}</span><div><b>${st.t}</b><small>${st.sub}</small></div></div>
-   <div class="estado-meses"><div class="meses6">${meses.map(i => { const m = estado(s, i); return `<div><i class="${m.t === 'pagado' ? 'p' : m.t === 'debe' ? 'd' : ''}"></i>${MES3[i % 12]}</div>`; }).join('')}</div></div>
+   ${HOY_I < INICIO ? '' : `<div class="estado-meses"><div class="meses6">${meses.map(i => { const m = estado(s, i); return `<div><i class="${m.t === 'pagado' ? 'p' : m.t === 'debe' ? 'd' : ''}"></i>${MES3[i % 12]}</div>`; }).join('')}</div></div>`}
    <button class="ver-mas" data-act="f-pagos">Ver todos los pagos${ico('sig', 16)}</button></div>
   ${pl.length ? `<div class="sec" style="margin-top:22px"><div class="sec-t"><h2>A plazos</h2></div><div class="card lista">${pl.map(p => `<div class="fila quieta"><div class="fila-c"><b>${esc(p.concepto)}</b><div class="barra-p" style="margin:7px 0 3px;height:5px"><i style="transform:scaleX(${p.total ? p.abonado / p.total : 0})"></i></div><small class="num">${$$(p.abonado)} de ${$$(p.total)}</small></div>${p.abonado < p.total ? `<span class="fila-m num">Resta ${$$(p.total - p.abonado)}</span>` : '<span class="etq e-ok">Liquidado</span>'}</div>`).join('')}</div></div>` : ''}
   <div class="sec" style="margin-top:22px"><div class="sec-t"><h2>Lo que sigue</h2></div><div class="card lista">
-   ${pc ? `<div class="fila quieta"><span class="cmd-ico">${ico('hoy', 17)}</span><div class="fila-c"><b>Próxima clase: ${pc.cuando}</b><small>${esc(s.claseN)} · ${s.claseIni}–${s.claseFin}</small></div></div>` : ''}
+   ${pc ? `<div class="fila quieta"><span class="cmd-ico">${ico('hoy', 17)}</span><div class="fila-c"><b>Próxima clase: ${pc.cuando}</b><small>${esc(s.claseN)} · ${horaTxt(s.claseIni)} a ${horaTxt(s.claseFin)}</small></div></div>` : ''}
    ${evs.map(x => `<button class="fila" data-act="f-evento" data-e="${esc(x.id)}"><div class="dia-c"><small>${MES3[x.d.getMonth()]}</small><b class="num">${x.d.getDate()}</b></div><div class="fila-c"><b>${esc(x.t)}</b><small>${cap(DIA[x.d.getDay()])}${x.l ? ' · ' + esc(x.l) : ''}</small></div>${ico('sig', 16)}</button>`).join('')}
    ${!pc && !evs.length ? '<div class="vacio">Sin eventos próximos.</div>' : ''}</div></div>
   <div class="sec" style="margin-top:22px"><div class="sec-t"><h2>Su camino</h2></div><div class="card camino"><h3>${gradoTxt(b)}</h3><div class="grados" aria-hidden="true">${BELTS.map((x, i) => `<i class="${i > s.cinta ? 'nada' : i === s.cinta ? 'ya' : ''}" style="background:${x.f ? `linear-gradient(90deg,${x.c} 60%,${x.f} 60%)` : x.c}"></i>`).join('')}</div>
@@ -103,7 +103,7 @@ ACC['f-pagos'] = () => {
     if (e.t === 'pagado' || e.t === 'debe') filas.push(`<div class="hist"><div>${cap(MES[i % 12])} ${Math.floor(i / 12)}<small>${e.t === 'pagado' ? 'Pagó el ' + fCorta(e.f) : 'Venció el ' + fCorta(e.due)}</small></div>${e.t === 'pagado' ? `<span class="num">${$$(e.p.total)}</span>` : '<span class="etq e-mal">Pendiente</span>'}</div>`);
   }
   const pl = planesDe(s);
-  abreHoja('Pagos de ' + nom1(s), 'Mensualidades pagadas: ' + $$(total), `<div class="bloque" style="margin-top:4px"><h3>Mensualidades</h3>${filas.join('') || `<p class="nota-h">${HOY_I < INICIO ? 'Empiezan en noviembre de 2027.' : 'Todavía no hay mensualidades.'}</p>`}</div>${pl.length ? `<div class="bloque"><h3>A plazos</h3>${pl.map(p => `<div class="hist"><div>${esc(p.concepto)}<small class="num">Abonado ${$$(p.abonado)} de ${$$(p.total)}</small></div>${p.abonado >= p.total ? '<span class="etq e-ok">Liquidado</span>' : `<span class="num">Resta ${$$(p.total - p.abonado)}</span>`}</div>`).join('')}</div>` : ''}`);
+  abreHoja('Pagos de ' + nom1(s), 'Mensualidades pagadas: ' + $$(total), `<div class="bloque" style="margin-top:4px"><h3>Mensualidades</h3>${filas.join('') || '<p class="nota-h">Todavía no hay mensualidades registradas.</p>'}</div>${pl.length ? `<div class="bloque"><h3>A plazos</h3>${pl.map(p => `<div class="hist"><div>${esc(p.concepto)}<small class="num">Abonado ${$$(p.abonado)} de ${$$(p.total)}</small></div>${p.abonado >= p.total ? '<span class="etq e-ok">Liquidado</span>' : `<span class="num">Resta ${$$(p.total - p.abonado)}</span>`}</div>`).join('')}</div>` : ''}`);
 };
 ACC['f-evento'] = (t) => {
   const e = eventoPor(t.dataset.e); if (!e) return;
@@ -145,13 +145,13 @@ ACC['f-guardar'] = (t) => {
 };
 ACC['f-cuenta'] = () => {
   const f = tutorActual(), ks = D.alumnos;
-  abreHoja(f.n, ks.length > 1 ? ks.length + ' hijos con una sola cuenta' : 'Mi cuenta', `${ks.length ? `<div class="bloque" style="margin-top:4px"><h3>${ks.length > 1 ? 'Mis hijos' : 'Alumno'}</h3>${ks.map(k => `<div class="hist"><span>${esc(k.n)}</span><small>${esc(k.id)}</small></div>`).join('')}</div>` : ''}
-  ${campo('Teléfono', `<input id="c-tel" maxlength="20" inputmode="tel" autocomplete="off" value="${esc(f.tel)}">`)}<button class="btn btn-2 btn-g" style="margin-top:10px" data-act="f-tel">Guardar teléfono</button>
-  <div style="margin-top:20px">${campo('Nueva contraseña', '<input id="c-pass" type="password" autocomplete="new-password">')}</div><button class="btn btn-2 btn-g" style="margin-top:10px" data-act="cambiar-pass">Cambiar contraseña</button>
+  abreHoja(f.n, 'Usuario: ' + SESION.username, `${ks.length ? `<div class="bloque" style="margin-top:4px"><h3>${ks.length > 1 ? 'Mis hijos' : 'Alumno'}</h3>${ks.map(k => `<div class="hist"><span>${esc(k.n)}</span><small>${gradoTxt(BELTS[k.cinta])}</small></div>`).join('')}<p class="nota-h" style="margin-top:6px;font-size:.8438rem">¿Falta alguno? Avisa en el dojang para que lo vinculen contigo.</p></div>` : ''}
+  ${campo('Tu teléfono', `<input id="c-tel" maxlength="20" inputmode="tel" autocomplete="tel-national" value="${esc(telTxt(f.tel))}">`)}<p class="nota-h" style="margin-top:6px;font-size:.8438rem">Ahí te llega el enlace si olvidas tu contraseña.</p><button class="btn btn-2 btn-g" style="margin-top:10px" data-act="f-tel">Guardar teléfono</button>
+  <div style="margin-top:20px">${campoPass('Nueva contraseña', 'c-pass', 'new-password', 'Mínimo 8 caracteres.')}</div><button class="btn btn-2 btn-g" style="margin-top:10px" data-act="cambiar-pass">Cambiar contraseña</button>
   <button class="btn btn-3 btn-g" style="margin-top:14px" data-act="tema">Claro / oscuro</button><button class="btn btn-peligro btn-g" style="margin-top:8px" data-act="salir">Cerrar sesión</button>${FORM_ERR}`);
 };
 ACC['f-tel'] = (t) => {
-  const v = val('c-tel');
+  const v = val('c-tel'); if (!tel10(v)) return errorForm('Escribe tu teléfono a 10 dígitos.');
   enviarForm(t, async () => {
     const r = await api('/api/auth/mi-contacto', { method: 'PUT', body: { telefono: v } });
     D.alumnos.forEach(s => { s.tel = r.telefono; }); cerrarIns(); aviso('Teléfono guardado');
