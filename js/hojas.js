@@ -1,8 +1,10 @@
 'use strict';
 /* ── Estado de la pantalla y acciones ── */
 const S = { v: 'hoy', mesI: Math.max(HOY_I, INICIO), filtro: 'todos', buscar: '', calI: HOY_I, calDia: new Date(HOY), famHijo: 0, mov: null };
-const ACC = {};   // data-act → función; cada módulo registra las suyas
+const ACC = {};     // data-act → función; cada módulo registra las suyas
+const FORMS = {};   // data-form → función, para los formularios de la entrada
 const main = document.getElementById('main');
+let trasDeslizar = -1e4;   // cuándo terminó el último deslizamiento, para no tomarlo como un toque
 
 /* ── Panel: al lado en computadora, hoja arrastrable en celular ── */
 const ins = document.getElementById('ins'), velo = document.getElementById('velo');
@@ -49,7 +51,8 @@ function cerrarIns(ya) {
   if (ya === true) { insH && insH.alto(); ins.style.visibility = 'hidden'; insPos = null; velo.style.opacity = 0; velo.style.pointerEvents = 'none'; return; }
   mueveIns(paradas().slice(-1)[0], 0, 1, () => { if (!insAbierta) { ins.style.visibility = 'hidden'; insPos = null; } });
 }
-function atrasIns() { if (insVolver) { const v = insVolver; abreIns(v, null, true); } else cerrarIns(); }
+// "Volver" lleva a la ficha de un alumno (su id) o a la hoja anterior (una función)
+function atrasIns() { const v = insVolver; if (typeof v === 'function') v(); else if (v) abreIns(v, null, true); else cerrarIns(); }
 velo.addEventListener('click', () => cerrarIns());
 ACC['cerrar-ins'] = atrasIns;
 
@@ -73,9 +76,15 @@ ins.addEventListener('pointerdown', (e) => {
 
 /* ── Formularios ── */
 const campo = (etq, html) => `<label class="campo"><span>${esc(etq)}</span>${html}</label>`;
+const opcion = (v, t, sel) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(t)}</option>`;
+const SANGRES = ['O+','O-','A+','A-','B+','B-','AB+','AB-'];
+// Contraseña que se puede mostrar: en el teléfono es fácil equivocarse y no notarlo
+const campoPass = (etq, id, auto, nota) => `<div class="campo"><label for="${id}">${esc(etq)}</label><div class="pass"><input id="${id}" type="password" maxlength="72" autocomplete="${auto}" ${nota ? `aria-describedby="${id}-n"` : ''}><button type="button" data-act="ver-pass" aria-label="Mostrar contraseña" aria-pressed="false">Ver</button></div>${nota ? `<small id="${id}-n">${esc(nota)}</small>` : ''}</div>`;
+const ponPass = (id, visible) => { const i = document.getElementById(id), b = i.nextElementSibling; i.type = visible ? 'text' : 'password'; b.textContent = visible ? 'Ocultar' : 'Ver'; b.setAttribute('aria-pressed', visible); b.setAttribute('aria-label', visible ? 'Ocultar contraseña' : 'Mostrar contraseña'); };
+ACC['ver-pass'] = (t) => { const i = t.previousElementSibling; ponPass(i.id, i.type === 'password'); i.focus({ preventScroll: true }); };
 const val = (id) => { const n = document.getElementById(id); return n ? n.value.trim() : ''; };
 const FORM_ERR = '<p class="form-err" hidden role="alert"></p>';
-function errorForm(msg) { const n = ins.querySelector('.form-err'); if (n) { n.textContent = msg; n.hidden = false; n.scrollIntoView({ block: 'nearest' }); } else falla(msg); }
+function errorForm(msg) { const n = insAbierta && ins.querySelector('.form-err'); if (n) { n.textContent = msg; n.hidden = false; n.scrollIntoView({ block: 'nearest' }); } else falla(msg); }
 // Lo que no se puede deshacer con un toque espera al servidor antes de cerrar
 async function enviarForm(btn, fn) {
   const n = ins.querySelector('.form-err'); if (n) n.hidden = true;
@@ -86,20 +95,29 @@ async function enviarForm(btn, fn) {
 
 /* Solo lo irreversible pide confirmación; lo demás se deshace */
 let confirmaFn = null, confirmaTexto = null;
-function hojaConfirma({ titulo, texto, boton, escribe, fn, volver }) {
+function hojaConfirma({ titulo, texto, boton, escribe, fn, volver, suave }) {
   confirmaFn = fn; confirmaTexto = escribe || null;
-  abreHoja(titulo, '', `<p class="nota-h">${esc(texto)}</p>${escribe ? campo(`Escribe “${escribe}” para confirmar`, '<input id="conf-t" autocomplete="off" data-conf>') : ''}${FORM_ERR}<button class="btn btn-peligro btn-g" data-act="confirmar" id="conf-b" ${escribe ? 'disabled' : ''}>${esc(boton)}</button>`, { volver });
+  abreHoja(titulo, '', `<p class="nota-h">${esc(texto)}</p>${escribe ? campo(`Escribe “${escribe}” para confirmar`, '<input id="conf-t" autocomplete="off" data-conf>') : ''}${FORM_ERR}<button class="btn ${suave ? 'btn-1' : 'btn-peligro'} btn-g" data-act="confirmar" id="conf-b" ${escribe ? 'disabled' : ''}>${esc(boton)}</button>`, { volver });
 }
 ACC.confirmar = (t) => { if (confirmaFn) enviarForm(t, confirmaFn); };
 ins.addEventListener('input', (e) => {
   if (e.target.matches('[data-conf]')) document.getElementById('conf-b').disabled = norm(e.target.value.trim()) !== norm(confirmaTexto);
 });
 
-/* La contraseña temporal se muestra una sola vez */
-function hojaAcceso(usuario, pass, volver) {
-  abreHoja('Acceso de la familia', 'Se muestra solo esta vez', `<div class="acceso"><small>ID</small><b>${esc(usuario)}</b></div><div class="acceso"><small>Contraseña temporal</small><b id="acc-p">${esc(pass)}</b></div><button class="btn btn-2 btn-g" data-act="copiar-acceso" data-u="${esc(usuario)}" data-p="${esc(pass)}">Copiar para enviar</button><p class="nota-h" style="margin-top:10px">Al entrar, la familia elegirá su propia contraseña.</p>`, { volver });
-}
-ACC['copiar-acceso'] = async (t) => {
-  try { await navigator.clipboard.writeText(`Portal MMW MDK\nID: ${t.dataset.u}\nContraseña temporal: ${t.dataset.p}`); t.textContent = 'Copiado'; }
-  catch (_) { t.textContent = 'No se pudo copiar: selecciónala a mano'; }
+/* ── Copiar y pegar ── */
+ACC.copiar = async (t) => {
+  const antes = t.dataset.antes || (t.dataset.antes = t.textContent);
+  try { await navigator.clipboard.writeText(t.dataset.t); t.textContent = 'Copiado'; vibra(); }
+  catch (_) { t.textContent = 'No se pudo copiar'; }
+  setTimeout(() => { if (t.isConnected) t.textContent = antes; }, 2000);
+};
+
+/* ── Mi contraseña: igual para padres y maestros ── */
+ACC['cambiar-pass'] = (t) => {
+  const n = document.getElementById('c-pass').value; if (n.length < 8) return errorForm('Tu contraseña necesita al menos 8 caracteres.');
+  enviarForm(t, async () => {
+    const r = await api('/api/auth/cambiar-pass', { method: 'POST', body: { nuevaPassword: n } });
+    SESION.token = r.token; guardar('dojang-sesion', SESION);   // la contraseña nueva cierra las demás sesiones; esta sigue
+    cerrarIns(); aviso('Contraseña cambiada');
+  });
 };

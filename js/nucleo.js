@@ -3,13 +3,14 @@
 const CUOTA = 500;
 const INICIO = 2027 * 12 + 10;   // Las mensualidades corren desde noviembre de 2027
 const MESES_EXAMEN = 2;
-const API_URL = ['localhost', '127.0.0.1'].includes(location.hostname)
-  ? 'http://localhost:3001'
-  : 'https://dojang-backend-niwf.onrender.com';
+const EN_PRUEBAS = ['localhost', '127.0.0.1'].includes(location.hostname);
+const API_URL = EN_PRUEBAS ? 'http://localhost:3001' : 'https://dojang-backend-niwf.onrender.com';
+// A dónde llegan los padres con las invitaciones y los enlaces, aunque el panel se abra desde una vista previa
+const SITIO = EN_PRUEBAS ? location.origin : 'https://dojang-tm69.vercel.app';
 
 // Solo en pruebas locales se puede simular otra fecha: ?hoy=2028-02-16
 const HOY = (() => {
-  const q = API_URL.includes('localhost') && new URLSearchParams(location.search).get('hoy');
+  const q = EN_PRUEBAS && new URLSearchParams(location.search).get('hoy');
   const d = q ? fechaDe(q) : new Date();
   d.setHours(0, 0, 0, 0);
   return d;
@@ -43,6 +44,14 @@ const fCorta = (d) => d.getDate() + ' ' + MES3[d.getMonth()];
 const fLarga = (d) => d.getDate() + ' ' + MES3[d.getMonth()] + ' ' + d.getFullYear();
 const mismoDia = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 const nom1 = (s) => s.n.split(' ')[0];
+// Un teléfono sirve si trae 10 dígitos; acepta "+52 961 123 4567"
+const tel10 = (t) => { const d = String(t ?? '').replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; };
+const telTxt = (t) => { const d = tel10(t); return d ? `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}` : String(t ?? ''); };
+const whats = (t, texto) => `https://wa.me/52${tel10(t)}${texto ? '?text=' + encodeURIComponent(texto) : ''}`;
+const horaTxt = (h) => { const [a, b] = String(h || '').split(':').map(Number); return isNaN(a) ? '' : `${a % 12 || 12}:${String(b || 0).padStart(2, '0')} ${a < 12 ? 'am' : 'pm'}`; };
+const mismaPersona = (a, b) => { const o = (t) => norm(t).trim().split(/\s+/).sort().join(' '); return o(a) === o(b); };
+const lista = (xs) => { const u = xs[xs.length - 1]; return xs.length < 2 ? xs.join('') : xs.slice(0, -1).join(', ') + (/^h?i(?!e)/.test(norm(u)) ? ' e ' : ' y ') + u; };   // Renata e Iker
+const haceTxt = (f) => { const m = Math.max(0, Math.round((Date.now() - f) / 6e4)); return m < 1 ? 'hace un momento' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : m < 2880 ? 'hace un día' : `hace ${Math.floor(m / 1440)} días`; };
 const textoAtraso = (d) => d === 0 ? 'vence hoy' : d === 1 ? 'venció ayer' : 'hace ' + d + ' días';
 const leer = (k) => { try { return JSON.parse(sessionStorage.getItem(k)); } catch (_) { return null; } };
 const guardar = (k, v) => { try { v === null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, JSON.stringify(v)); } catch (_) {} };
@@ -112,10 +121,10 @@ async function api(ruta, op = {}) {
 }
 
 /* ── Datos ── */
-const D = { alumnos: [], pagos: [], eventos: [], examenes: [], dudas: [], clases: [], equipo: [], maestros: [] };
+const D = { alumnos: [], pagos: [], eventos: [], examenes: [], dudas: [], clases: [], equipo: [], maestros: [], familias: [], objetivo: null };
 const mapAlumno = (a) => ({
   id: a.num_control, n: a.nombre, resp: a.num_control_responsable, tutor: a.responsable_nombre || '', tel: a.responsable_tel || '',
-  par: a.parentesco || '', cinta: beltI(a.id_cinta_actual), dia: a.dia_pago === 15 ? 15 : 1, login: a.usuario_login || a.num_control,
+  par: a.parentesco || '', cinta: beltI(a.id_cinta_actual), dia: a.dia_pago === 15 ? 15 : 1,
   nac: a.fecha_nacimiento ? String(a.fecha_nacimiento).split('T')[0] : '', ingreso: a.fecha_ingreso ? fechaDe(a.fecha_ingreso) : new Date(HOY),
   edad: a.fecha_nacimiento ? Math.floor((HOY - fechaDe(a.fecha_nacimiento)) / (365.25 * 864e5)) : null,
   email: a.email || '', dir: a.direccion || '', sangre: a.tipo_sangre || '', emer: a.contacto_emergencia || '', telEmer: a.tel_emergencia || '', med: a.notas_medicas || '',
@@ -132,21 +141,29 @@ const mapDuda = (d) => ({ id: d.id_duda, de: d.remitente || 'Familia', resp: d.n
 const mapClase = (c) => ({ id: String(c.id_clase), n: c.nombre || 'Clase', dias: c.dia_semana || '', ini: (c.hora_inicio || '').slice(0, 5), fin: (c.hora_fin || '').slice(0, 5), maestro: c.id_instructor ? String(c.id_instructor) : '', maestroN: c.instructor_nombre || '' });
 const mapEquipo = (e) => ({ id: e.id_articulo, n: e.descripcion || '', talla: e.talla_modelo || '', precio: parseFloat(e.precio_unitario) || 0, stock: parseInt(e.stock) || 0, min: parseInt(e.stock_minimo) ?? 2 });
 const mapMaestro = (i) => ({ id: String(i.id_instructor), n: i.nombre || '', cargo: i.cargo || '', grado: i.grado_cinta || '', email: i.email || '', tel: i.telefono || '', usuario: i.username || '' });
+// cuenta: sin · quitada (se le retiró el acceso) · confirmar (espera al maestro) · activa
+const mapFamilia = (f) => ({
+  resp: f.num_control, n: f.nombre || '', tel: f.telefono || '',
+  cuenta: f.registrado_en ? (f.confirmada ? 'activa' : 'confirmar') : f.requiere_revision ? 'quitada' : 'sin', revisar: !!f.requiere_revision,
+  usuario: f.registrado_en ? f.username : '', desde: f.registrado_en ? new Date(f.registrado_en) : null, telReg: f.telefono_registro || '',
+  pidio: f.recuperar_pedido_en ? new Date(f.recuperar_pedido_en) : null, enlace: f.enlace_vence && new Date(f.enlace_vence) > new Date() ? new Date(f.enlace_vence) : null
+});
 
 async function cargarDatos() {
   const rol = SESION.rol, pide = { alumnos: '/api/alumnos', eventos: '/api/eventos', examenes: '/api/examenes' };
   if (rol !== 'instructor') { pide.pagos = '/api/pagos'; pide.dudas = '/api/dudas'; }
-  if (rol !== 'responsable') pide.clases = '/api/clases';
-  if (rol === 'admin') { pide.equipo = '/api/equipo'; pide.maestros = '/api/instructores'; }
+  if (rol !== 'responsable') { pide.clases = '/api/clases'; pide.objetivo = '/api/ajustes'; }
+  if (rol === 'admin') { pide.equipo = '/api/equipo'; pide.maestros = '/api/instructores'; pide.familias = '/api/familias'; }
   const claves = Object.keys(pide), res = await Promise.all(claves.map(k => api(pide[k])));
-  const mapa = { alumnos: mapAlumno, pagos: mapPago, eventos: mapEvento, examenes: mapExamen, dudas: mapDuda, clases: mapClase, equipo: mapEquipo, maestros: mapMaestro };
-  claves.forEach((k, i) => { D[k] = res[i].map(mapa[k]); });
+  const mapa = { alumnos: mapAlumno, pagos: mapPago, eventos: mapEvento, examenes: mapExamen, dudas: mapDuda, clases: mapClase, equipo: mapEquipo, maestros: mapMaestro, familias: mapFamilia };
+  claves.forEach((k, i) => { D[k] = k === 'objetivo' ? res[i].objetivo_alumnos : res[i].map(mapa[k]); });
   reindexa();
 }
-function vaciarDatos() { Object.keys(D).forEach(k => { D[k] = []; }); reindexa(); }
+function vaciarDatos() { Object.keys(D).forEach(k => { D[k] = k === 'objetivo' ? null : []; }); reindexa(); }
 
 const al = (id) => D.alumnos.find(s => s.id === id);
 const hijos = (resp) => D.alumnos.filter(s => s.resp === resp);
+const eventoPor = (id) => D.eventos.find(x => String(x.id) === String(id));
 const esMens = (p) => p.concepto === 'Mensualidad';
 const planes = () => D.pagos.filter(p => !esMens(p));
 const planesDe = (s) => planes().filter(p => p.alumno === s.id || (!p.alumno && p.resp === s.resp));
@@ -235,70 +252,3 @@ function ocultarAviso() {
 }
 avisoBt.onclick = () => { if (reintentoFn) { const f = reintentoFn; reintentoFn = null; ocultarAviso(); f(); } else hacerDeshacer(); };
 function hacerDeshacer() { if (!deshacerFn) return; const f = deshacerFn; deshacerFn = null; f(); repinta(); ocultarAviso(); }
-
-/* ── Dinero ── */
-function quitarLocal(p) { D.pagos = D.pagos.filter(x => x !== p); reindexa(); }
-function cobrar(s, i) {
-  const y = Math.floor(i / 12), m = i % 12, fecha = new Date(HOY);
-  const p = { id: null, resp: s.resp, alumno: s.id, concepto: 'Mensualidad', total: CUOTA, abonado: CUOTA, fecha, estado: 'Liquidado', mes: m + 1, anio: y, tutor: s.tutor, notas: '' };
-  D.pagos.push(p); reindexa(); vibra();
-  const guardado = escribir(() => api('/api/pagos', { method: 'POST', body: {
-    monto_total: CUOTA, monto_abonado: CUOTA, tipo_pago: 'Mensualidad', metodo_pago: 'Contado', estado_pago: 'Liquidado', fecha_pago: iso(fecha),
-    num_control_responsable: s.resp, num_control_alumno: s.id, mes_correspondiente: m + 1, anio: y
-  } })).then(r => { p.id = r.id_pago; }).catch(e => {
-    if (e.status === 409 && e.data && e.data.pago) { const o = mapPago({ ...e.data.pago, mes_correspondiente: m + 1, anio_correspondiente: y }); Object.assign(p, o); return; }
-    quitarLocal(p); repinta();
-    falla(`No se guardó el cobro de ${nom1(s)}`, () => { cobrar(s, i); repinta(); });
-  });
-  aviso(`Cobrado ${$$(CUOTA)} · ${nom1(s)}, ${MES[m]}`, () => {
-    quitarLocal(p);
-    guardado.then(() => { if (p.id) escribir(() => api('/api/pagos/' + p.id, { method: 'DELETE' })).catch(() => { D.pagos.push(p); reindexa(); repinta(); falla('No se pudo deshacer el cobro'); }); });
-  });
-}
-function quitarPago(p, texto) {
-  quitarLocal(p);
-  escribir(() => api('/api/pagos/' + p.id, { method: 'DELETE' })).then(() => aviso(texto)).catch(e => { D.pagos.push(p); reindexa(); repinta(); falla('No se pudo quitar: ' + e.message); });
-}
-function ajustarPlan(p, delta) { p.abonado = +(p.abonado + delta).toFixed(2); p.estado = p.abonado >= p.total ? 'Liquidado' : 'Pendiente'; }
-function abonar(p, monto) {
-  const s = al(p.alumno), nombre = s ? nom1(s) : p.tutor;
-  ajustarPlan(p, monto); vibra();
-  const guardado = escribir(() => api(`/api/pagos/${p.id}/abonar`, { method: 'PUT', body: { abono: monto } })).then(() => true).catch(() => {
-    ajustarPlan(p, -monto); repinta();
-    falla(`No se guardó el abono de ${nombre}`, () => { abonar(p, monto); repinta(); });
-    return false;
-  });
-  aviso(`Abono ${$$(monto)} · ${p.concepto}, ${nombre}`, () => {
-    ajustarPlan(p, -monto);
-    guardado.then(ok => { if (ok) escribir(() => api(`/api/pagos/${p.id}/revertir-abono`, { method: 'PUT', body: { abono: monto } })).catch(() => { ajustarPlan(p, monto); repinta(); falla('No se pudo deshacer el abono'); }); });
-  });
-}
-function crearPlan(s, concepto, total) {
-  const p = { id: null, resp: s.resp, alumno: s.id, concepto, total, abonado: 0, fecha: new Date(HOY), estado: 'Pendiente', mes: null, anio: null, tutor: s.tutor, notas: '' };
-  D.pagos.push(p);
-  const guardado = escribir(() => api('/api/pagos', { method: 'POST', body: {
-    monto_total: total, monto_abonado: 0, tipo_pago: concepto, metodo_pago: 'A plazos', estado_pago: 'Pendiente', fecha_pago: iso(HOY), num_control_responsable: s.resp, num_control_alumno: s.id
-  } })).then(r => { p.id = r.id_pago; repinta(); }).catch(() => {
-    quitarLocal(p); repinta();
-    falla(`No se guardó el pago de ${nom1(s)}`, () => { crearPlan(s, concepto, total); repinta(); });
-  });
-  aviso(`Pago creado · ${concepto}, ${nom1(s)}`, () => {
-    quitarLocal(p);
-    guardado.then(() => { if (p.id) escribir(() => api('/api/pagos/' + p.id, { method: 'DELETE' })).catch(() => falla('No se pudo deshacer')); });
-  });
-}
-
-/* ── Eventos ── */
-const cuerpoEvento = (e) => ({ titulo: e.t, tipo: e.k, fecha: iso(e.d), lugar: e.l, descripcion: e.desc });
-function crearEvento(datos) {
-  const e = { id: null, ...datos };
-  D.eventos.push(e);
-  const guardado = escribir(() => api('/api/eventos', { method: 'POST', body: cuerpoEvento(e) })).then(r => { e.id = r.id_evento; }).catch(() => {
-    D.eventos = D.eventos.filter(x => x !== e); repinta();
-    falla('No se guardó el evento', () => { crearEvento(datos); repinta(); });
-  });
-  aviso(`Evento creado · ${fCorta(e.d)}`, () => {
-    D.eventos = D.eventos.filter(x => x !== e);
-    guardado.then(() => { if (e.id) escribir(() => api('/api/eventos/' + e.id, { method: 'DELETE' })).catch(() => falla('No se pudo deshacer')); });
-  });
-}
