@@ -28,9 +28,10 @@ async function enviarEntrada(form, texto, fn, campos = {}) {
 }
 const pedirSesion = (usuario, password) => api('/api/auth/login', { method: 'POST', body: { username: usuario === '0001' ? 'admin' : usuario, password } });   // 0001: el ID con el que entra la administración
 
-function entrarCon(d) {
-  SESION = { token: d.token, rol: d.rol, username: d.username, nombre: d.nombre };
-  guardar('dojang-sesion', SESION);
+// fija: se queda abierta en ese teléfono. Solo para padres; la de la escuela se cierra con la pestaña
+function entrarCon(d, fija) {
+  SESION = { token: d.token, rol: d.rol, username: d.username, nombre: d.nombre, fija: !!fija && d.rol === 'responsable' };
+  guardarSesion();
   Object.assign(S, { v: 'hoy', famHijo: 0, mov: null, buscar: '', filtro: 'todos' });
   return arrancar();
 }
@@ -40,31 +41,36 @@ function vCarga(msg) {
 async function arrancar() {
   // Los padres y la escuela tienen páginas distintas: quien entra por la otra llega a la suya con su sesión
   if (!PAGINA.mia(SESION.rol)) { location.replace(PAGINA.otra + location.search); return; }
-  document.body.classList.add('sin-sesion');
-  vCarga('Preparando tu información…');
+  // Con lo guardado en el teléfono el portal abre al instante, y se actualiza en cuanto contesta el servidor
+  const copia = leeCopia();
+  if (copia) { ponDatos(copia.r); D.copia = { f: copia.f }; pintar(false); }
+  else { document.body.classList.add('sin-sesion'); vCarga('Preparando tu información…'); }
   // El servidor gratuito se duerme: si tarda, se explica en vez de parecer roto
   const lento = setTimeout(() => { const n = document.getElementById('carga-t'); if (n) n.textContent = 'Despertando el servidor. Puede tardar hasta un minuto…'; }, 4000);
   try {
     await cargarDatos();
     clearTimeout(lento);
     ultimaCarga = Date.now();
-    pintar(false);
+    pintar(!!copia);
     PAGINA.alArrancar && PAGINA.alArrancar();
+    miraTelefono();
   } catch (e) {
     clearTimeout(lento);
     if (!SESION) return;   // la sesión venció y ya se mostró la entrada
+    if (copia) { D.copia = { f: copia.f, fallo: true }; pintar(); return; }
     main.innerHTML = `<div class="carga"><img src="/assets/logo-moonmoowon.png" alt="" style="animation:none"><span>${esc(e.red ? 'No hay conexión con el servidor.' : e.message)}</span><button class="btn btn-1" data-act="reintentar">Reintentar</button></div>`;
   }
 }
-ACC.reintentar = arrancar;
+ACC.reintentar = () => arrancar();
 function cerrarSesion(msg) {
-  SESION = null; guardar('dojang-sesion', null); vaciarDatos(); cerrarIns(true); ocultarAviso();
+  SESION = null; guardarSesion(); clearTimeout(tCopia); if (!EN_PANEL) guardar('dojang-copia', null, true);
+  vaciarDatos(); cerrarIns(true); ocultarAviso();
   deshacerFn = null; reintentoFn = null;
   PAGINA.alSalir && PAGINA.alSalir();
   pintar(false); PAGINA.entrada(msg); scrollTo(0, 0);
 }
 function sesionVencida() { cerrarSesion('Tu sesión terminó. Vuelve a entrar.'); }
-ACC.salir = () => cerrarSesion();
+ACC.salir = () => { callaTelefono(); cerrarSesion(); };
 
 /* ── Tema ── */
 function aplicaTema(t) { document.documentElement.dataset.theme = t; document.querySelector('meta[name=theme-color]').content = t === 'dark' ? '#0c0f15' : '#f4f4f1'; }
@@ -90,12 +96,15 @@ document.addEventListener('keydown', (e) => {
 
 /* ── Mantener los datos al día entre dispositivos ── */
 let ultimaCarga = 0;
-document.addEventListener('visibilitychange', async () => {
+async function ponerAlDia() {
   if (document.hidden || !SESION || enVuelo || Date.now() - ultimaCarga < 120000) return;
-  if (insAbierta || (PAGINA.ocupada && PAGINA.ocupada()) || document.activeElement.tagName === 'INPUT') return;
+  if (insAbierta || (PAGINA.ocupada && PAGINA.ocupada()) || /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return;
+  // Instalada en el teléfono puede quedarse abierta de un día para otro: «hoy» ya no sería hoy
+  if (!mismoDia(new Date(), HOY) && !/[?&]hoy=/.test(location.search)) return location.reload();
   ultimaCarga = Date.now();
   try { await cargarDatos(); if (!insAbierta) pintar(); } catch (_) {}
-});
+}
+document.addEventListener('visibilitychange', ponerAlDia);
 addEventListener('resize', () => {
   if (!SESION) return;
   PAGINA.alRedimensionar && PAGINA.alRedimensionar();

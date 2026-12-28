@@ -7,6 +7,9 @@
 <meta name="description" content="Pagos, exámenes y eventos de tus hijos en el dojang MMW MDK La Industrial.">
 <meta name="theme-color" content="#f4f4f1">
 <link rel="icon" href="/assets/logo-moonmoowon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/assets/icono-180.png">
+<meta name="apple-mobile-web-app-title" content="MMW MDK">
 <link rel="stylesheet" href="/css/app.css">
 </head>
 <body class="familia sin-sesion">
@@ -14,10 +17,13 @@
 <div id="velo"></div>
 <aside id="ins" class="glass" aria-label="Detalle" tabindex="-1"></aside>
 <div id="guardando" role="status">Guardando…</div>
-<div id="aviso" class="glass" role="status" aria-live="polite"><span id="aviso-t"></span><button id="aviso-b">Deshacer</button></div>
+<div id="aviso" class="glass" role="status" aria-live="polite"><span id="aviso-t"></span><button id="aviso-o" hidden></button><button id="aviso-b">Deshacer</button></div>
 <script src="/js/nucleo.js"></script>
 <script src="/js/hojas.js"></script>
+<script src="/js/telefono.js"></script>
+<script src="/js/recibo.js"></script>
 <script src="/js/familia.js"></script>
+<script src="/js/pagar.js"></script>
 <script src="/js/entrada.js"></script>
 <script src="/js/app.js"></script>
 </body>
