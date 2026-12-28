@@ -28,19 +28,30 @@ FORMS.entrar = (form) => {
   enviarEntrada(form, 'Entrando…', async () => entrarCon(await pedirSesion(id, pass)));
 };
 
+/* ── Lo recién creado ── */
+// Se pinta de inmediato con un número provisional. Mientras se guarda, `listo` es la promesa que hay que esperar;
+// cuando el servidor da el número bueno, también se cambia en lo que ya está en pantalla
+let nuevos = 0;
+const provisional = () => 'nuevo-' + ++nuevos;
+function ponNumero(x, id, dato) {
+  const antes = x.id; x.id = id; x.listo = null;
+  document.querySelectorAll(`[data-${dato}="${antes}"]`).forEach(n => { n.dataset[dato] = id; });
+}
+const noSeGuardo = (x) => { x.id = null; x.listo = null; };
+
 /* ── Dinero ── */
 const entrega = (monto) => ({ monto, d: new Date(), de: SESION.nombre || '' });   // con esto sale el recibo sin volver a pedir los datos
 function quitarLocal(p) { D.pagos = D.pagos.filter(x => x !== p); reindexa(); }
 function cobrar(s, i) {
   const y = Math.floor(i / 12), m = i % 12, fecha = new Date(HOY), forma = avisado(s, i) && avisoDe(s, i).transf ? 'Transferencia' : 'Contado';
-  const p = { id: null, resp: s.resp, alumno: s.id, concepto: 'Mensualidad', total: CUOTA, abonado: CUOTA, fecha, estado: 'Liquidado', mes: m + 1, anio: y, tutor: s.tutor, notas: '', forma, entregas: [entrega(CUOTA)] };
+  const p = { id: provisional(), resp: s.resp, alumno: s.id, concepto: 'Mensualidad', total: CUOTA, abonado: CUOTA, fecha, estado: 'Liquidado', mes: m + 1, anio: y, tutor: s.tutor, notas: '', forma, entregas: [entrega(CUOTA)] };
   D.pagos.push(p); reindexa(); vibra();
-  const guardado = escribir(() => api('/api/pagos', { method: 'POST', body: {
+  const guardado = p.listo = escribir(() => api('/api/pagos', { method: 'POST', body: {
     monto_total: CUOTA, monto_abonado: CUOTA, tipo_pago: 'Mensualidad', metodo_pago: forma, estado_pago: 'Liquidado', fecha_pago: iso(fecha),
     num_control_responsable: s.resp, num_control_alumno: s.id, mes_correspondiente: m + 1, anio: y
-  } })).then(r => { p.id = r.id_pago; }).catch(e => {
-    if (e.status === 409 && e.data && e.data.pago) { const o = mapPago({ ...e.data.pago, mes_correspondiente: m + 1, anio_correspondiente: y }); Object.assign(p, o); return; }
-    quitarLocal(p); repinta();
+  } })).then(r => ponNumero(p, r.id_pago, 'p')).catch(e => {
+    if (e.status === 409 && e.data && e.data.pago) { const o = mapPago({ ...e.data.pago, mes_correspondiente: m + 1, anio_correspondiente: y }); ponNumero(p, o.id, 'p'); Object.assign(p, o); return; }
+    noSeGuardo(p); quitarLocal(p); repinta();
     falla(`No se guardó el cobro de ${nom1(s)}`, () => { cobrar(s, i); repinta(); });
   });
   aviso(`Cobrado ${$$(CUOTA)} · ${nom1(s)}, ${MES[m]}`, () => {
@@ -50,13 +61,13 @@ function cobrar(s, i) {
 }
 function quitarPago(p, texto) {
   quitarLocal(p);
-  escribir(() => api('/api/pagos/' + p.id, { method: 'DELETE' })).then(() => aviso(texto)).catch(e => { D.pagos.push(p); reindexa(); repinta(); falla('No se pudo quitar: ' + e.message); });
+  escribir(async () => { await p.listo; if (p.id) await api('/api/pagos/' + p.id, { method: 'DELETE' }); }).then(() => aviso(texto)).catch(e => { D.pagos.push(p); reindexa(); repinta(); falla('No se pudo quitar: ' + e.message); });
 }
 function ajustarPlan(p, delta) { p.abonado = +(p.abonado + delta).toFixed(2); p.estado = p.abonado >= p.total ? 'Liquidado' : 'Pendiente'; (p.entregas = p.entregas || []).push(entrega(delta)); }
 function abonar(p, monto) {
   const s = al(p.alumno), nombre = s ? nom1(s) : p.tutor;
   ajustarPlan(p, monto); vibra();
-  const guardado = escribir(() => api(`/api/pagos/${p.id}/abonar`, { method: 'PUT', body: { abono: monto } })).then(() => true).catch(() => {
+  const guardado = escribir(async () => { await p.listo; await api(`/api/pagos/${p.id}/abonar`, { method: 'PUT', body: { abono: monto } }); }).then(() => true).catch(() => {
     ajustarPlan(p, -monto); repinta();
     falla(`No se guardó el abono de ${nombre}`, () => { abonar(p, monto); repinta(); });
     return false;
@@ -67,12 +78,12 @@ function abonar(p, monto) {
   }, { t: 'Recibo', fn: () => reciboNuevo(p, guardado) });
 }
 function crearPlan(s, concepto, total) {
-  const p = { id: null, resp: s.resp, alumno: s.id, concepto, total, abonado: 0, fecha: new Date(HOY), estado: 'Pendiente', mes: null, anio: null, tutor: s.tutor, notas: '' };
+  const p = { id: provisional(), resp: s.resp, alumno: s.id, concepto, total, abonado: 0, fecha: new Date(HOY), estado: 'Pendiente', mes: null, anio: null, tutor: s.tutor, notas: '' };
   D.pagos.push(p);
-  const guardado = escribir(() => api('/api/pagos', { method: 'POST', body: {
+  const guardado = p.listo = escribir(() => api('/api/pagos', { method: 'POST', body: {
     monto_total: total, monto_abonado: 0, tipo_pago: concepto, metodo_pago: 'A plazos', estado_pago: 'Pendiente', fecha_pago: iso(HOY), num_control_responsable: s.resp, num_control_alumno: s.id
-  } })).then(r => { p.id = r.id_pago; repinta(); }).catch(() => {
-    quitarLocal(p); repinta();
+  } })).then(r => { ponNumero(p, r.id_pago, 'p'); repinta(); }).catch(() => {
+    noSeGuardo(p); quitarLocal(p); repinta();
     falla(`No se guardó el pago de ${nom1(s)}`, () => { crearPlan(s, concepto, total); repinta(); });
   });
   aviso(`Pago creado · ${concepto}, ${nom1(s)}`, () => {
@@ -84,10 +95,10 @@ function crearPlan(s, concepto, total) {
 /* ── Eventos ── */
 const cuerpoEvento = (e) => ({ titulo: e.t, tipo: e.k, fecha: iso(e.d), lugar: e.l, descripcion: e.desc });
 function crearEvento(datos) {
-  const e = { id: null, ...datos };
+  const e = { id: provisional(), ...datos };
   D.eventos.push(e);
-  const guardado = escribir(() => api('/api/eventos', { method: 'POST', body: cuerpoEvento(e) })).then(r => { e.id = r.id_evento; }).catch(() => {
-    D.eventos = D.eventos.filter(x => x !== e); repinta();
+  const guardado = e.listo = escribir(() => api('/api/eventos', { method: 'POST', body: cuerpoEvento(e) })).then(r => ponNumero(e, r.id_evento, 'e')).catch(() => {
+    noSeGuardo(e); D.eventos = D.eventos.filter(x => x !== e); repinta();
     falla('No se guardó el evento', () => { crearEvento(datos); repinta(); });
   });
   aviso(`Evento creado · ${fCorta(e.d)}`, () => {
@@ -453,7 +464,7 @@ ACC['plan-guardar'] = (t) => {
   if (m < p.abonado) return errorForm(`Ya se abonaron ${$$(p.abonado)}: el total no puede ser menor.`);
   enviarForm(t, async () => {
     const estadoN = p.abonado >= m ? 'Liquidado' : 'Pendiente';
-    await api('/api/pagos/' + p.id, { method: 'PUT', body: { tipo_pago: cap(c), monto_total: m, estado_pago: estadoN } });
+    await p.listo; await api('/api/pagos/' + p.id, { method: 'PUT', body: { tipo_pago: cap(c), monto_total: m, estado_pago: estadoN } });
     p.concepto = cap(c); p.total = m; p.estado = estadoN; pintar(); abreIns(v, null, true);
   });
 };
@@ -555,11 +566,11 @@ ACC['evento-guardar'] = (t) => {
   const datos = { t: tt, k: val('v-k'), d: fechaDe(f), l: val('v-l'), desc: val('v-d') };
   if (!t.dataset.e) { crearEvento(datos); S.calDia = datos.d; S.calI = datos.d.getFullYear() * 12 + datos.d.getMonth(); cerrarIns(); pintar(); return; }
   const e = eventoPor(t.dataset.e);
-  enviarForm(t, async () => { await api('/api/eventos/' + e.id, { method: 'PUT', body: cuerpoEvento(datos) }); Object.assign(e, datos); cerrarIns(); pintar(); aviso('Evento guardado'); });
+  enviarForm(t, async () => { await e.listo; await api('/api/eventos/' + e.id, { method: 'PUT', body: cuerpoEvento(datos) }); Object.assign(e, datos); cerrarIns(); pintar(); aviso('Evento guardado'); });
 };
 ACC['evento-borrar'] = (t) => {
   const e = eventoPor(t.dataset.e); D.eventos = D.eventos.filter(x => x !== e); cerrarIns(); pintar();
-  const g = escribir(() => api('/api/eventos/' + e.id, { method: 'DELETE' })).then(() => true).catch(() => { D.eventos.push(e); repinta(); falla('No se pudo eliminar el evento'); return false; });
+  const g = escribir(async () => { await e.listo; if (e.id) await api('/api/eventos/' + e.id, { method: 'DELETE' }); }).then(() => true).catch(() => { D.eventos.push(e); repinta(); falla('No se pudo eliminar el evento'); return false; });
   aviso('Evento eliminado', () => { g.then(ok => { if (ok) crearEvento({ t: e.t, k: e.k, d: e.d, l: e.l, desc: e.desc }), repinta(); }); });
 };
 

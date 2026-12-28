@@ -51,6 +51,7 @@ function hojaRecibo(p, n, volver) {
 }
 ACC.recibo = (t) => {
   const p = D.pagos.find(x => String(x.id) === t.dataset.p), n = t.dataset.n;
+  if (p && p.listo) return reciboNuevo(p, p.listo);
   if (p) hojaRecibo(p, n === undefined ? n : +n, EN_PANEL ? p.alumno : ACC['f-pagos']);
 };
 // Recién cobrado: el número de recibo lo da el servidor, así que se espera a que quede guardado
