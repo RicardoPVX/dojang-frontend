@@ -9,7 +9,7 @@ let trasDeslizar = -1e4;   // cuándo terminó el último deslizamiento, para no
 /* ── Panel: al lado en computadora, hoja arrastrable en celular ── */
 const ins = document.getElementById('ins'), velo = document.getElementById('velo');
 const esHoja = () => innerWidth < 900;
-let insId = null, insPos = null, insH = null, insAbierta = false, insPlan = null, insVolver = null;
+let insId = null, insPos = null, insA = 0, insH = null, insAbierta = false, insPlan = null, insVolver = null;
 
 function colocaIns(p) {
   insPos = p;
@@ -27,13 +27,14 @@ function colocaIns(p) {
   }
 }
 const paradas = () => { const H = ins.offsetHeight; return esHoja() ? (ins.classList.contains('auto') ? [0, H] : [0, Math.round(H * .42), H]) : [0, ins.offsetWidth + 24]; };
-function mueveIns(a, v = 0, d = 1, fin) { insH && insH.alto(); insH = resorte({ de: insPos ?? a, a, v, r: esHoja() ? .32 : .34, d, eps: .5, fn: colocaIns, fin }); }
+function mueveIns(a, v = 0, d = 1, fin) { insH && insH.alto(); insA = a; insH = resorte({ de: insPos ?? a, a, v, r: esHoja() ? .32 : .34, d, eps: .5, fn: colocaIns, fin }); }
 function presentarIns(a) {
   insAbierta = true; document.body.classList.add('con-ins'); ins.style.visibility = 'visible';
   if (insPos === null) colocaIns(paradas().slice(-1)[0]);
   mueveIns(a, 0, esHoja() ? .82 : 1);
 }
 function abreIns(id, plan, arriba) {
+  if (!insAbierta || insId !== id) ins.innerHTML = '';   // otra ficha empieza desde arriba, no donde se quedó la anterior
   ins.classList.remove('auto'); insVolver = null; insId = id; insPlan = plan || null; insAbierta = true;
   refrescaIns();
   const ps = paradas();
@@ -74,6 +75,9 @@ ins.addEventListener('pointerdown', (e) => {
   };
   ins.addEventListener('pointermove', mv); ins.addEventListener('pointerup', up); ins.addEventListener('pointercancel', up);
 });
+
+// A media altura, lo último de la ficha queda fuera de la pantalla: en cuanto se desliza el contenido, la hoja sube completa
+ins.addEventListener('scroll', (e) => { if (insAbierta && insA > 0 && esHoja() && e.target.scrollTop > 0) mueveIns(0, 0, .82); }, true);
 
 /* ── Formularios ── */
 const campo = (etq, html) => `<label class="campo"><span>${esc(etq)}</span>${html}</label>`;
