@@ -492,6 +492,8 @@ a.btn{text-decoration:none}
   .ins-cuerpo{padding-bottom:max(26px,env(safe-area-inset-bottom))}
   #aviso{bottom:calc(84px + env(safe-area-inset-bottom))}
   body.familia #aviso{bottom:calc(16px + env(safe-area-inset-bottom))}
+  /* Con una hoja abierta va arriba: abajo están los botones de la hoja */
+  body.con-ins #aviso,body.familia.con-ins #aviso{top:max(10px,env(safe-area-inset-top));bottom:auto}
   #aviso.doble{flex-wrap:wrap;justify-content:flex-end;width:calc(100vw - 24px);max-width:420px;padding:12px 12px 12px 18px;border-radius:24px}
   #aviso.doble span{width:100%;white-space:normal}
   #cmd{padding-top:max(10px,env(safe-area-inset-top))}
