@@ -93,6 +93,7 @@ body.sin-sesion main{margin-left:0;padding-bottom:0}
 .fila-c small.mal{color:var(--bad)}
 .fila-c small.bien{color:var(--ok)}
 .fila-m{font-size:.9688rem;font-weight:600;white-space:nowrap}
+.fila-b{display:flex;gap:8px}
 .fila>svg{color:var(--t3)}
 .av{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:.875rem;flex-shrink:0;box-shadow:inset 0 0 0 1px rgba(16,24,40,.09)}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:6px 14px;border-radius:999px;font-weight:600;font-size:.875rem;white-space:nowrap;transition:background-color .12s,transform .1s ease-out,filter .12s}
@@ -342,6 +343,11 @@ a.btn{text-decoration:none}
 .estado-fam .cir{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .estado-fam b{display:block;font-weight:600}
 .estado-fam small{color:var(--t2);font-size:.875rem}
+.ya-pague{display:flex;align-items:center;flex-wrap:wrap;gap:10px 12px;margin:0 16px 14px;padding:12px 14px;border-radius:13px;background:var(--warn-bg)}
+.ya-pague>div{flex:1 1 180px;min-width:0}
+.ya-pague b{display:block;font-weight:600}
+.ya-pague small{color:var(--t2);font-size:.875rem}
+.ya-pague .btn{min-height:44px;padding:8px 20px}
 .estado-meses{padding:0 16px 14px}
 .ver-mas{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:46px;padding:0 14px 0 16px;color:var(--accent);font-weight:500;font-size:.9375rem;box-shadow:inset 0 1px 0 var(--line);text-align:left}
 .ver-mas:active{background:var(--fill)}
@@ -426,7 +432,7 @@ a.btn{text-decoration:none}
   .fila-c small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 }
 /* En teléfono todas las mensualidades valen lo mismo: el nombre y el atraso importan más que repetir el monto */
-@media (max-width:480px){.swipe-row .fila-m{display:none}}
+@media (max-width:480px){.swipe-row .fila-m{display:none}.fila-aviso{flex-wrap:wrap}.fila-b{width:100%}.fila-b .btn{flex:1;min-height:40px}}
 @media (prefers-reduced-transparency:reduce){.glass,.barra::after{background:var(--surface);backdrop-filter:none;-webkit-backdrop-filter:none}}
 @media (prefers-contrast:more){:root{--line:rgba(16,24,40,.35);--t3:#4e5869}.glass{background:var(--surface)}}
 @media (prefers-reduced-motion:reduce){*{transition-duration:.01ms!important}.carga img,.cinta-13 i{animation:none}}

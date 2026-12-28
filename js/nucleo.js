@@ -121,7 +121,7 @@ async function api(ruta, op = {}) {
 }
 
 /* ── Datos ── */
-const D = { alumnos: [], pagos: [], eventos: [], examenes: [], dudas: [], clases: [], equipo: [], maestros: [], familias: [], objetivo: null };
+const D = { alumnos: [], pagos: [], eventos: [], examenes: [], dudas: [], clases: [], equipo: [], maestros: [], familias: [], avisos: [], objetivo: null };
 const mapAlumno = (a) => ({
   id: a.num_control, n: a.nombre, resp: a.num_control_responsable, tutor: a.responsable_nombre || '', tel: a.responsable_tel || '',
   par: a.parentesco || '', cinta: beltI(a.id_cinta_actual), dia: a.dia_pago === 15 ? 15 : 1,
@@ -138,6 +138,7 @@ const mapPago = (p) => ({
 const mapEvento = (e) => ({ id: e.id_evento, t: e.titulo || '', k: KC[e.tipo] ? e.tipo : 'otro', d: e.fecha ? fechaDe(e.fecha) : new Date(HOY), l: e.lugar || '', desc: e.descripcion || '' });
 const mapExamen = (x) => ({ id: x.id_examen, al: x.num_control_alumno || null, d: x.fecha ? fechaDe(x.fecha) : new Date(HOY), r: x.resultado || 'Pendiente', cinta: x.id_cinta_aspirada ? beltI(x.id_cinta_aspirada) : null, obs: x.observaciones || '', nombre: x.nombre_examen || '', sede: x.sede || '' });
 const mapDuda = (d) => ({ id: d.id_duda, de: d.remitente || 'Familia', resp: d.num_control || null, t: d.mensaje || '', al: d.num_control_alumno || null, f: d.fecha ? new Date(d.fecha) : new Date(), leida: !!d.leido });
+const mapAviso = (v) => ({ id: v.id_aviso, al: v.num_control_alumno, i: v.anio * 12 + v.mes - 1, f: new Date(v.creado_en), descartado: !!v.descartado_en });
 const mapClase = (c) => ({ id: String(c.id_clase), n: c.nombre || 'Clase', dias: c.dia_semana || '', ini: (c.hora_inicio || '').slice(0, 5), fin: (c.hora_fin || '').slice(0, 5), maestro: c.id_instructor ? String(c.id_instructor) : '', maestroN: c.instructor_nombre || '' });
 const mapEquipo = (e) => ({ id: e.id_articulo, n: e.descripcion || '', talla: e.talla_modelo || '', precio: parseFloat(e.precio_unitario) || 0, stock: parseInt(e.stock) || 0, min: parseInt(e.stock_minimo) ?? 2 });
 const mapMaestro = (i) => ({ id: String(i.id_instructor), n: i.nombre || '', cargo: i.cargo || '', grado: i.grado_cinta || '', email: i.email || '', tel: i.telefono || '', usuario: i.username || '' });
@@ -149,14 +150,16 @@ const mapFamilia = (f) => ({
   pidio: f.recuperar_pedido_en ? new Date(f.recuperar_pedido_en) : null, enlace: f.enlace_vence && new Date(f.enlace_vence) > new Date() ? new Date(f.enlace_vence) : null
 });
 
+const SECUNDARIO = new Set(['avisos']);
 async function cargarDatos() {
   const rol = SESION.rol, pide = { alumnos: '/api/alumnos', eventos: '/api/eventos', examenes: '/api/examenes' };
-  if (rol !== 'instructor') { pide.pagos = '/api/pagos'; pide.dudas = '/api/dudas'; }
+  if (rol !== 'instructor') { pide.pagos = '/api/pagos'; pide.dudas = '/api/dudas'; pide.avisos = '/api/avisos-pago'; }
   if (rol !== 'responsable') { pide.clases = '/api/clases'; pide.objetivo = '/api/ajustes'; }
   if (rol === 'admin') { pide.equipo = '/api/equipo'; pide.maestros = '/api/instructores'; pide.familias = '/api/familias'; }
-  const claves = Object.keys(pide), res = await Promise.all(claves.map(k => api(pide[k])));
-  const mapa = { alumnos: mapAlumno, pagos: mapPago, eventos: mapEvento, examenes: mapExamen, dudas: mapDuda, clases: mapClase, equipo: mapEquipo, maestros: mapMaestro, familias: mapFamilia };
-  claves.forEach((k, i) => { D[k] = k === 'objetivo' ? res[i].objetivo_alumnos : res[i].map(mapa[k]); });
+  // Lo secundario no tumba la página: si el servidor todavía no lo tiene, solo esa parte no se muestra
+  const claves = Object.keys(pide), res = await Promise.all(claves.map(k => api(pide[k]).catch(e => { if (SECUNDARIO.has(k) && (e.status === 404 || e.status >= 500)) return null; throw e; })));
+  const mapa = { alumnos: mapAlumno, pagos: mapPago, eventos: mapEvento, examenes: mapExamen, dudas: mapDuda, clases: mapClase, equipo: mapEquipo, maestros: mapMaestro, familias: mapFamilia, avisos: mapAviso };
+  claves.forEach((k, i) => { D[k] = res[i] === null ? null : k === 'objetivo' ? res[i].objetivo_alumnos : res[i].map(mapa[k]); });
   reindexa();
 }
 function vaciarDatos() { Object.keys(D).forEach(k => { D[k] = k === 'objetivo' ? null : []; }); reindexa(); }
@@ -194,6 +197,10 @@ function pendientes() {
   return r.sort((a, b) => b.dias - a.dias);
 }
 const pendientesDe = (s) => pendientes().filter(p => p.s.id === s.id);
+// «Ya pagué»: el aviso solo cuenta mientras la mensualidad siga pendiente; al cobrarla deja de mostrarse
+const avisoDe = (s, i) => (D.avisos || []).find(v => v.al === s.id && v.i === i);
+const avisado = (s, i) => { const v = avisoDe(s, i); return !!v && !v.descartado; };
+const mesTxt = (i) => MES[i % 12] + (Math.floor(i / 12) === HOY.getFullYear() ? '' : ' de ' + Math.floor(i / 12));
 const examenesDe = (s) => D.examenes.filter(x => x.al === s.id).sort((a, b) => b.d - a.d);
 function proxExamen(s) {
   const x = examenesDe(s)[0], d = new Date(x ? x.d : s.ingreso);

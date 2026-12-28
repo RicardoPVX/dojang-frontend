@@ -27,6 +27,17 @@ function estadoFam(s) {
   if (e.t === 'futuro') return { cir: 'ok', ic: 'check', t: 'Al corriente', sub: `${cap(MES[HOY.getMonth()])} vence el ${fCorta(e.due)}.` };
   return { cir: 'ok', ic: 'check', t: 'Al corriente', sub: `Sus mensualidades empiezan en ${MES[inicioDe(s) % 12]}.` };
 }
+// Pasada la fecha y sin cobro registrado, el padre avisa con un toque que ya pagó
+function preguntaPago(s) {
+  if (!D.avisos) return '';
+  return pendientesDe(s).filter(p => p.dias > 0).map(({ i }) => {
+    const v = avisoDe(s, i), m = mesTxt(i);
+    const [t, sub, boton] = !v ? [`¿Ya pagaste ${m}?`, 'Avísale a la escuela para que lo registre.', 'Ya pagué']
+      : v.descartado ? [`La escuela no encontró el pago de ${m}`, 'Si ya lo hiciste, avísale otra vez o escríbele.', 'Avisar otra vez']
+      : [`Avisaste que ya pagaste ${m}`, 'Aquí aparecerá pagado cuando la escuela lo registre.', ''];
+    return `<div class="ya-pague"><div><b>${t}</b><small>${sub}</small></div>${boton ? `<button class="btn btn-1" data-act="f-ya-pague" data-i="${i}">${boton}</button>` : `<span class="etq e-av">${ico('check', 13)}Avisado</span>`}</div>`;
+  }).join('');
+}
 function detalleFam(s) {
   const st = estadoFam(s), pl = planesDe(s), px = proxExamen(s), sig = BELTS[s.cinta + 1], pc = proxClase(s), b = BELTS[s.cinta], xs = examenesDe(s);
   const evs = D.eventos.filter(x => x.d >= HOY).sort((a, c) => a.d - c.d).slice(0, 4), meses = [];
@@ -34,7 +45,7 @@ function detalleFam(s) {
   const msgs = [...D.dudas].sort((a, c) => c.f - a.f);
   const siguePrograma = xs.find(x => x.r === 'Pendiente' && x.d >= HOY);
   const pasados = xs.filter(x => x !== siguePrograma).slice(0, 4);
-  return `<div class="card"><div class="estado-fam"><span class="cir" style="background:var(--${st.cir}-bg);color:var(--${st.cir})">${ico(st.ic, 19)}</span><div><b>${st.t}</b><small>${st.sub}</small></div></div>
+  return `<div class="card"><div class="estado-fam"><span class="cir" style="background:var(--${st.cir}-bg);color:var(--${st.cir})">${ico(st.ic, 19)}</span><div><b>${st.t}</b><small>${st.sub}</small></div></div>${preguntaPago(s)}
    ${HOY_I < INICIO ? '' : `<div class="estado-meses"><div class="meses6">${meses.map(i => { const m = estado(s, i); return `<div><i class="${m.t === 'pagado' ? 'p' : m.t === 'debe' ? 'd' : ''}"></i>${MES3[i % 12]}</div>`; }).join('')}</div></div>`}
    <button class="ver-mas" data-act="f-pagos">Ver todos los pagos${ico('sig', 16)}</button></div>
   ${pl.length ? `<div class="sec" style="margin-top:22px"><div class="sec-t"><h2>A plazos</h2></div><div class="card lista">${pl.map(p => `<div class="fila quieta"><div class="fila-c"><b>${esc(p.concepto)}</b><div class="barra-p" style="margin:7px 0 3px;height:5px"><i style="transform:scaleX(${p.total ? p.abonado / p.total : 0})"></i></div><small class="num">${$$(p.abonado)} de ${$$(p.total)}</small></div>${p.abonado < p.total ? `<span class="fila-m num">Resta ${$$(p.total - p.abonado)}</span>` : '<span class="etq e-ok">Liquidado</span>'}</div>`).join('')}</div></div>` : ''}
@@ -104,6 +115,22 @@ ACC['f-pagos'] = () => {
   }
   const pl = planesDe(s);
   abreHoja('Pagos de ' + nom1(s), 'Mensualidades pagadas: ' + $$(total), `<div class="bloque" style="margin-top:4px"><h3>Mensualidades</h3>${filas.join('') || '<p class="nota-h">Todavía no hay mensualidades registradas.</p>'}</div>${pl.length ? `<div class="bloque"><h3>A plazos</h3>${pl.map(p => `<div class="hist"><div>${esc(p.concepto)}<small class="num">Abonado ${$$(p.abonado)} de ${$$(p.total)}</small></div>${p.abonado >= p.total ? '<span class="etq e-ok">Liquidado</span>' : `<span class="num">Resta ${$$(p.total - p.abonado)}</span>`}</div>`).join('')}</div>` : ''}`);
+};
+ACC['f-ya-pague'] = async (t) => {
+  const s = hijoActual(), i = +t.dataset.i, txt = t.textContent;
+  t.disabled = true; t.textContent = 'Avisando…';
+  try {
+    const v = mapAviso(await escribir(() => api('/api/avisos-pago', { method: 'POST', body: { num_control_alumno: s.id, mes: i % 12 + 1, anio: Math.floor(i / 12) } })));
+    const pon = () => { D.avisos = [...D.avisos.filter(x => x.id !== v.id), v]; }, quita = () => { D.avisos = D.avisos.filter(x => x.id !== v.id); };
+    pon(); vibra(); refrescaFam();
+    aviso('Listo, la escuela ya lo sabe', () => { quita(); escribir(() => api('/api/avisos-pago/' + v.id, { method: 'DELETE' })).catch(() => { pon(); refrescaFam(); falla('No se pudo retirar el aviso'); }); });
+  } catch (e) {
+    if (!SESION) return;
+    if (t.isConnected) { t.disabled = false; t.textContent = txt; }
+    // El maestro lo registró mientras tanto: se trae el pago en vez de mostrar un error
+    if (e.status === 409) { try { await cargarDatos(); pintar(); aviso(e.message); return; } catch (_) {} }
+    falla(e.red ? 'No hay conexión. Intenta de nuevo.' : e.message);
+  }
 };
 ACC['f-evento'] = (t) => {
   const e = eventoPor(t.dataset.e); if (!e) return;
