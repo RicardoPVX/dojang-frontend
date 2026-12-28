@@ -55,6 +55,7 @@ function cerrarIns(ya) {
 function atrasIns() { const v = insVolver; if (typeof v === 'function') v(); else if (v) abreIns(v, null, true); else cerrarIns(); }
 velo.addEventListener('click', () => cerrarIns());
 ACC['cerrar-ins'] = atrasIns;
+ACC['cerrar-del-todo'] = () => cerrarIns();
 
 // Arrastrar la hoja: 1:1, resistencia arriba, y al soltar proyecta a la parada más cercana
 ins.addEventListener('pointerdown', (e) => {
@@ -86,11 +87,11 @@ const val = (id) => { const n = document.getElementById(id); return n ? n.value.
 const FORM_ERR = '<p class="form-err" hidden role="alert"></p>';
 function errorForm(msg) { const n = insAbierta && ins.querySelector('.form-err'); if (n) { n.textContent = msg; n.hidden = false; n.scrollIntoView({ block: 'nearest' }); } else falla(msg); }
 // Lo que no se puede deshacer con un toque espera al servidor antes de cerrar
-async function enviarForm(btn, fn) {
+async function enviarForm(btn, fn, texto = 'Guardando…') {
   const n = ins.querySelector('.form-err'); if (n) n.hidden = true;
-  const txt = btn.textContent; btn.disabled = true; btn.textContent = 'Guardando…';
-  try { await escribir(fn); }
-  catch (e) { errorForm(e.red ? 'No hay conexión. Intenta de nuevo.' : e.message); if (btn.isConnected) { btn.disabled = false; btn.textContent = txt; } }
+  const antes = btn.innerHTML; btn.disabled = true; btn.textContent = texto;
+  try { await escribir(fn); return true; }
+  catch (e) { errorForm(e.red ? 'No hay conexión. Intenta de nuevo.' : e.message); if (btn.isConnected) { btn.disabled = false; btn.innerHTML = antes; } return false; }
 }
 
 /* Solo lo irreversible pide confirmación; lo demás se deshace */
@@ -117,7 +118,7 @@ ACC['cambiar-pass'] = (t) => {
   const n = document.getElementById('c-pass').value; if (n.length < 8) return errorForm('Tu contraseña necesita al menos 8 caracteres.');
   enviarForm(t, async () => {
     const r = await api('/api/auth/cambiar-pass', { method: 'POST', body: { nuevaPassword: n } });
-    SESION.token = r.token; guardar('dojang-sesion', SESION);   // la contraseña nueva cierra las demás sesiones; esta sigue
+    SESION.token = r.token; guardarSesion();   // la contraseña nueva cierra las demás sesiones; esta sigue
     cerrarIns(); aviso('Contraseña cambiada');
   });
 };

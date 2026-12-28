@@ -3,7 +3,7 @@
 const PAGINA = {
   otra: '/maestro/', mia: (rol) => rol === 'responsable', pintar: pintarFamilia, entrada: vEntrada,
   alRedimensionar() { if (document.getElementById('pasa')) montaPases(D.alumnos.length); },
-  alArrancar() { if (P.bienvenida) { aviso(P.bienvenida); P.bienvenida = ''; } },
+  alArrancar() { if (P.bienvenida) { aviso(P.bienvenida); P.bienvenida = ''; } revisaCompras(); },
   alSalir() { Object.assign(P, { modo: 'entrar', usuario: '', alumno: '', telefono: '', pase: null, info: null, token: '' }); }
 };
 // Lo que la persona va escribiendo; se conserva si regresa un paso
@@ -22,12 +22,15 @@ if (!SESION) fetch(API_URL + '/health').catch(() => {});   // el servidor va des
 const conRaton = matchMedia('(hover: hover)').matches;   // en el teléfono no se abre el teclado sin pedirlo
 const campoE = (id, etq, attrs, nota) => `<div class="campo"><label for="${id}">${esc(etq)}</label><input id="${id}" ${attrs} ${nota ? `aria-describedby="${id}-n"` : ''}>${nota ? `<small id="${id}-n">${esc(nota)}</small>` : ''}</div>`;
 const ERR = '<p class="err" role="alert" hidden></p>';
+// En su teléfono no tiene que escribir la contraseña cada vez; en una computadora prestada, mejor no
+const casillaFija = () => `<label class="casilla"><input type="checkbox" id="p-fija" ${ES_TEL ? 'checked' : ''}><span>Mantener mi sesión abierta en ${ES_TEL ? 'este teléfono' : 'esta computadora'}</span></label>`;
+const quiereFija = () => { const n = document.getElementById('p-fija'); return !!n && n.checked; };
 const volver = (m) => `<button type="button" class="volver" data-act="puerta" data-m="${m}">${ico('atras', 17)}Volver</button>`;
 
 const PUERTAS = {
   entrar: () => `<form data-form="entrar" novalidate>
-    ${campoE('p-u', 'Usuario', `autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="50" value="${esc(P.usuario)}"`)}
-    ${campoPass('Contraseña', 'p-c', 'current-password')}${ERR}
+    ${campoE('p-u', 'Usuario o teléfono', `autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="50" value="${esc(P.usuario)}"`)}
+    ${campoPass('Contraseña', 'p-c', 'current-password')}${casillaFija()}${ERR}
     <button type="submit" class="btn btn-1 btn-g">Entrar</button>
     <button type="button" class="enlace" data-act="puerta" data-m="recuperar">Olvidé mi contraseña</button></form>`,
 
@@ -48,7 +51,7 @@ const PUERTAS = {
     : '<h2 tabindex="-1">Elige cómo vas a entrar</h2><p>El maestro confirmará tu cuenta antes de que puedas usarla.</p>'}
     <form data-form="registro" novalidate>
     ${campoE('p-nu', 'Elige tu usuario', `autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="40" value="${esc(P.usuario)}"`, 'Algo fácil de recordar, como tu nombre o tu correo.')}
-    ${campoPass('Elige tu contraseña', 'p-nc', 'new-password', 'Mínimo 8 caracteres.')}${ERR}
+    ${campoPass('Elige tu contraseña', 'p-nc', 'new-password', 'Mínimo 8 caracteres.')}${casillaFija()}${ERR}
     <button type="submit" class="btn btn-1 btn-g">Crear mi cuenta</button></form>`,
 
   espera: () => `<h2 tabindex="-1">Falta que el maestro te confirme</h2>
@@ -68,7 +71,7 @@ const PUERTAS = {
   clave: () => P.info
     ? `<h2 tabindex="-1">Hola, ${esc(P.info.nombre.split(' ')[0])}</h2><p>Elige otra contraseña para tu usuario <b>${esc(P.info.username)}</b>.</p>
       <form data-form="clave" novalidate><input type="text" autocomplete="username" value="${esc(P.info.username)}" hidden>
-      ${campoPass('Contraseña nueva', 'p-n2', 'new-password', 'Mínimo 8 caracteres.')}${ERR}
+      ${campoPass('Contraseña nueva', 'p-n2', 'new-password', 'Mínimo 8 caracteres.')}${casillaFija()}${ERR}
       <button type="submit" class="btn btn-1 btn-g">Guardar y entrar</button></form>`
     : '<p class="revisando" role="status">Revisando tu enlace…</p>',
 
@@ -125,10 +128,11 @@ function recuerdaPuerta() {
 /* ── Entrar ── */
 FORMS.entrar = (form) => {
   const pass = document.getElementById('p-c').value; P.usuario = val('p-u');
-  if (!P.usuario) return errorEntrada(form, 'Escribe tu usuario.', 'p-u');
+  if (!P.usuario) return errorEntrada(form, 'Escribe tu usuario o tu teléfono.', 'p-u');
   if (!pass) return errorEntrada(form, 'Escribe tu contraseña.', 'p-c');
+  const fija = quiereFija();
   enviarEntrada(form, 'Entrando…', async () => {
-    try { await entrarCon(await pedirSesion(P.usuario, pass)); }
+    try { await entrarCon(await pedirSesion(P.usuario, pass), fija); }
     catch (x) {
       // Las contraseñas que repartía la escuela ya no abren: se le lleva a crear la suya
       if (x.data && x.data.codigo === 'crear_cuenta') { P.usuario = ''; return irPuerta('crear', { msg: x.message }); }
@@ -157,13 +161,14 @@ FORMS.registro = (form) => {
   const pass = document.getElementById('p-nc').value; P.usuario = val('p-nu');
   if (P.usuario.length < 3) return errorEntrada(form, 'Tu usuario necesita al menos 3 letras o números.', 'p-nu');
   if (pass.length < 8) return errorEntrada(form, 'Tu contraseña necesita al menos 8 caracteres.', 'p-nc');
+  const fija = quiereFija();
   enviarEntrada(form, 'Creando tu cuenta…', async () => {
     try {
       const d = await api('/api/auth/registro', { method: 'POST', body: { pase: P.pase, username: P.usuario, password: pass } });
       P.pase = null; P.usuario = d.username;
       if (d.pendiente) return irPuerta('espera');
       P.bienvenida = `Cuenta creada. Tu usuario es ${d.username}`;
-      await entrarCon(d);
+      await entrarCon(d, fija);
     } catch (x) {
       const c = x.data && x.data.codigo;
       if (c === 'vencido') { P.pase = null; return irPuerta('crear', { msg: x.message }); }
@@ -189,13 +194,14 @@ ACC['p-revisar'] = () => { pintaPuerta(0); revisaEnlace(); };
 FORMS.clave = (form) => {
   const pass = document.getElementById('p-n2').value;
   if (pass.length < 8) return errorEntrada(form, 'Tu contraseña necesita al menos 8 caracteres.', 'p-n2');
+  const fija = quiereFija();
   enviarEntrada(form, 'Guardando…', async () => {
     try {
       const d = await api('/api/auth/restablecer', { method: 'POST', body: { token: P.token, password: pass } });
       P.token = ''; PAGINA.pendiente = false; P.usuario = d.username;
       if (d.pendiente) return irPuerta('espera');
       P.bienvenida = 'Contraseña cambiada';
-      await entrarCon(d);
+      await entrarCon(d, fija);
     } catch (x) { if (x.status === 410) return irPuerta('vencido'); throw x; }
   }, { password: 'p-n2' });
 };

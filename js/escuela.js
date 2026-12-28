@@ -7,6 +7,7 @@ const PAGINA = {
     document.getElementById('reg-t').textContent = adm ? 'Registrar…' : 'Buscar…';
     document.getElementById('reg-ico').innerHTML = ico(adm ? 'mas' : 'lupa', 18);
     document.getElementById('cmd-ico').innerHTML = ico(adm ? 'mas' : 'lupa', 20);
+    if (adm && formas().linea) api('/api/cobros/revisar', { method: 'POST', body: {} }).then(async r => { if (r.cambios && !insAbierta) { await cargarDatos(); pintar(); } }).catch(() => {});
   },
   alSalir() { cierraCmd(); },
   ocupada: () => cmd.classList.contains('abierto'),
@@ -28,13 +29,14 @@ FORMS.entrar = (form) => {
 };
 
 /* ── Dinero ── */
+const entrega = (monto) => ({ monto, d: new Date(), de: SESION.nombre || '' });   // con esto sale el recibo sin volver a pedir los datos
 function quitarLocal(p) { D.pagos = D.pagos.filter(x => x !== p); reindexa(); }
 function cobrar(s, i) {
-  const y = Math.floor(i / 12), m = i % 12, fecha = new Date(HOY);
-  const p = { id: null, resp: s.resp, alumno: s.id, concepto: 'Mensualidad', total: CUOTA, abonado: CUOTA, fecha, estado: 'Liquidado', mes: m + 1, anio: y, tutor: s.tutor, notas: '' };
+  const y = Math.floor(i / 12), m = i % 12, fecha = new Date(HOY), forma = avisado(s, i) && avisoDe(s, i).transf ? 'Transferencia' : 'Contado';
+  const p = { id: null, resp: s.resp, alumno: s.id, concepto: 'Mensualidad', total: CUOTA, abonado: CUOTA, fecha, estado: 'Liquidado', mes: m + 1, anio: y, tutor: s.tutor, notas: '', forma, entregas: [entrega(CUOTA)] };
   D.pagos.push(p); reindexa(); vibra();
   const guardado = escribir(() => api('/api/pagos', { method: 'POST', body: {
-    monto_total: CUOTA, monto_abonado: CUOTA, tipo_pago: 'Mensualidad', metodo_pago: 'Contado', estado_pago: 'Liquidado', fecha_pago: iso(fecha),
+    monto_total: CUOTA, monto_abonado: CUOTA, tipo_pago: 'Mensualidad', metodo_pago: forma, estado_pago: 'Liquidado', fecha_pago: iso(fecha),
     num_control_responsable: s.resp, num_control_alumno: s.id, mes_correspondiente: m + 1, anio: y
   } })).then(r => { p.id = r.id_pago; }).catch(e => {
     if (e.status === 409 && e.data && e.data.pago) { const o = mapPago({ ...e.data.pago, mes_correspondiente: m + 1, anio_correspondiente: y }); Object.assign(p, o); return; }
@@ -44,13 +46,13 @@ function cobrar(s, i) {
   aviso(`Cobrado ${$$(CUOTA)} · ${nom1(s)}, ${MES[m]}`, () => {
     quitarLocal(p);
     guardado.then(() => { if (p.id) escribir(() => api('/api/pagos/' + p.id, { method: 'DELETE' })).catch(() => { D.pagos.push(p); reindexa(); repinta(); falla('No se pudo deshacer el cobro'); }); });
-  });
+  }, { t: 'Recibo', fn: () => reciboNuevo(p, guardado) });
 }
 function quitarPago(p, texto) {
   quitarLocal(p);
   escribir(() => api('/api/pagos/' + p.id, { method: 'DELETE' })).then(() => aviso(texto)).catch(e => { D.pagos.push(p); reindexa(); repinta(); falla('No se pudo quitar: ' + e.message); });
 }
-function ajustarPlan(p, delta) { p.abonado = +(p.abonado + delta).toFixed(2); p.estado = p.abonado >= p.total ? 'Liquidado' : 'Pendiente'; }
+function ajustarPlan(p, delta) { p.abonado = +(p.abonado + delta).toFixed(2); p.estado = p.abonado >= p.total ? 'Liquidado' : 'Pendiente'; (p.entregas = p.entregas || []).push(entrega(delta)); }
 function abonar(p, monto) {
   const s = al(p.alumno), nombre = s ? nom1(s) : p.tutor;
   ajustarPlan(p, monto); vibra();
@@ -62,7 +64,7 @@ function abonar(p, monto) {
   aviso(`Abono ${$$(monto)} · ${p.concepto}, ${nombre}`, () => {
     ajustarPlan(p, -monto);
     guardado.then(ok => { if (ok) escribir(() => api(`/api/pagos/${p.id}/revertir-abono`, { method: 'PUT', body: { abono: monto } })).catch(() => { ajustarPlan(p, monto); repinta(); falla('No se pudo deshacer el abono'); }); });
-  });
+  }, { t: 'Recibo', fn: () => reciboNuevo(p, guardado) });
 }
 function crearPlan(s, concepto, total) {
   const p = { id: null, resp: s.resp, alumno: s.id, concepto, total, abonado: 0, fecha: new Date(HOY), estado: 'Pendiente', mes: null, anio: null, tutor: s.tutor, notas: '' };
@@ -107,6 +109,7 @@ function pintarEscuela(conservar = true) {
   pintarNav();
   document.getElementById('side-pie').innerHTML = `<b>${esc(SESION.nombre || SESION.username)}</b>${esAdmin() ? 'Administración' : 'Maestro'}`;
   if (S.v === 'cobros') montaTira();
+  if (S.v === 'mas') pintaTelefono();
   observar();
   if (k) { const n = main.querySelector(`[data-key="${k}"]`); n && n.focus({ preventScroll: true }); }
   document.title = TIT[S.v] + ' — Panel del maestro';
@@ -122,7 +125,7 @@ function observar() {
 function ver(v) { S.v = v; if (v === 'movimientos') S.mov = null; cerrarIns(true); pintar(false); scrollTo(0, 0); }
 
 function pintarNav() {
-  const n = esAdmin() ? pendientes().length + porAtender().length : 0, ps = pantallas();
+  const n = esAdmin() ? pendientes().length + porAtender().length + porRevisar().length : 0, ps = pantallas();
   const activa = ['clases','inventario','maestros','movimientos'].includes(S.v) ? 'mas' : S.v;
   document.getElementById('nav').innerHTML = ps.map(([id, t, ic]) => `<a data-act="ver" data-v="${id}" ${activa === id ? 'aria-current="page"' : ''}>${ico(ic, 19)}${t}${id === 'hoy' && n ? `<span class="badge num">${n}</span>` : ''}</a>`).join('');
   const idx = ps.findIndex(p => p[0] === activa), tabs = document.getElementById('tabs');
@@ -134,12 +137,12 @@ const barra = (t, volver) => `<div class="barra" id="barra">${volver ? `<button 
 /* ── Hoy ── */
 function filaCobro(p, conMes = true) {
   const { s, i, dias } = p;
-  return `<div class="swipe-row" data-cobro="${esc(s.id)}|${i}" role="listitem"><div class="swipe-bg">${ico('check', 20)}Cobrado</div><div class="swipe-card"><div class="fila" tabindex="0" data-key="c-${esc(s.id)}-${i}" data-act="abrir" data-id="${esc(s.id)}">${av(s)}<div class="fila-c"><b>${esc(s.n)}</b><small class="mal">${conMes ? cap(MES[i % 12]) + ' · ' : ''}${textoAtraso(dias)}${avisado(s, i) ? ' · avisó que ya pagó' : ''}</small></div><span class="fila-m num">${$$(CUOTA)}</span><button class="btn btn-2" data-act="cobrar">Cobrar</button></div></div></div>`;
+  return `<div class="swipe-row" data-cobro="${esc(s.id)}|${i}" role="listitem"><div class="swipe-bg">${ico('check', 20)}Cobrado</div><div class="swipe-card"><div class="fila" tabindex="0" data-key="c-${esc(s.id)}-${i}" data-act="abrir" data-id="${esc(s.id)}">${av(s)}<div class="fila-c"><b>${esc(s.n)}</b><small class="mal">${conMes ? cap(MES[i % 12]) + ' · ' : ''}${textoAtraso(dias)}${avisado(s, i) ? ' · avisó que ya pagó' : fichaDe(s, i) ? ' · pago en línea en camino' : ''}</small></div><span class="fila-m num">${$$(CUOTA)}</span><button class="btn btn-2" data-act="cobrar">Cobrar</button></div></div></div>`;
 }
-// Padres que tocaron «Ya pagué» en una mensualidad que sigue sin cobro
+// Padres que tocaron «Ya pagué» o «Ya transferí» en una mensualidad que sigue sin cobro
 function filaAviso({ s, i }) {
   const v = avisoDe(s, i), c = `${esc(s.id)}|${i}`;
-  return `<div class="fila fila-aviso" tabindex="0" data-key="v-${v.id}" data-act="abrir" data-id="${esc(s.id)}">${av(s)}<div class="fila-c"><b>${esc(s.n)}</b><small>${cap(mesTxt(i))} · ${esc(s.tutor.split(' ')[0])} avisó ${haceTxt(v.f)}</small></div><div class="fila-b"><button class="btn btn-3" data-act="aviso-no" data-c="${c}">No me pagó</button><button class="btn btn-2" data-act="adelantar" data-c="${c}">Registrar cobro</button></div></div>`;
+  return `<div class="fila fila-aviso" tabindex="0" data-key="v-${v.id}" data-act="abrir" data-id="${esc(s.id)}">${av(s)}<div class="fila-c"><b>${esc(s.n)}</b><small>${cap(mesTxt(i))} · ${esc(s.tutor.split(' ')[0])} avisó ${v.transf ? 'que transfirió ' : ''}${haceTxt(v.f)}</small></div><div class="fila-b"><button class="btn btn-3" data-act="aviso-no" data-c="${c}">No me pagó</button><button class="btn btn-2" data-act="adelantar" data-c="${c}">Registrar cobro</button></div></div>`;
 }
 const filaEvento = (e) => `<button class="fila" data-act="evento" data-e="${esc(e.id)}"><div class="dia-c"><small>${MES3[e.d.getMonth()]}</small><b class="num">${e.d.getDate()}</b></div><div class="fila-c"><b>${esc(e.t)}</b><small>${cap(DIA[e.d.getDay()])}${e.l ? ' · ' + esc(e.l) : ''}</small></div><span class="tipo-punto" style="background:${KC[e.k]}"></span></button>`;
 
@@ -151,14 +154,15 @@ function vHoy() {
   const sem = D.eventos.filter(e => { const d = (e.d - HOY) / 864e5; return d >= 0 && d <= 21; }).sort((a, b) => a.d - b.d), ls = listosExamen();
   let dinero = '';
   if (esAdmin()) {
-    const pen = pendientes(), dicen = pen.filter(p => avisado(p.s, p.i)), faltan = pen.filter(p => !avisado(p.s, p.i)), dudas = D.dudas.filter(d => !d.leida), conSaldo = planes().filter(p => p.abonado < p.total);
+    // Por transferencia también se adelanta el mes que sigue: esos avisos se revisan igual
+    const pen = pendientes(), dicen = [...pen, ...D.alumnos.flatMap(porPagar).filter(x => x.e.t === 'futuro')].filter(p => avisado(p.s, p.i)), faltan = pen.filter(p => !avisado(p.s, p.i)), dudas = D.dudas.filter(d => !d.leida), conSaldo = planes().filter(p => p.abonado < p.total);
     const { tot, cob } = totalesMes();
-    dinero = `${dicen.length ? `<div class="sec"><div class="sec-t"><h2>Dicen que ya pagaron</h2><span>Revisa y registra</span></div><div class="card lista">${dicen.map(filaAviso).join('')}</div></div>` : ''}${seccionCuentas()}${HOY_I < INICIO ? '' : `<div class="sec"><div class="card pulso"><div class="pulso-mes">Cobrado en ${MES[HOY.getMonth()]}</div><div class="pulso-cifra"><b class="num" data-cifra="cob">${$$(cob)}</b><span class="num">de ${$$(tot)}</span></div><div class="barra-p"><i data-barra style="transform:scaleX(${tot ? cob / tot : 0})"></i></div><div class="pulso-pie"><span>Por cobrar en total <b class="num" data-cifra="pen">${$$(pen.length * CUOTA)}</b></span><span class="num" data-cifra-t>${pen.length} mensualidad${pen.length === 1 ? '' : 'es'}</span></div></div></div>
-      ${dicen.length && !faltan.length ? '' : `<div class="sec"><div class="sec-t"><h2>Por cobrar</h2><span>Desliza o pulsa Cobrar</span></div><div class="card lista" role="list" id="lista-cobros">${faltan.length ? faltan.map(p => filaCobro(p)).join('') : '<div class="vacio">Nadie debe nada. Buen día.</div>'}</div></div>`}`}
+    dinero = `${dicen.length ? `<div class="sec"><div class="sec-t"><h2>Dicen que ya pagaron</h2><span>Revisa y registra</span></div><div class="card lista">${dicen.map(filaAviso).join('')}</div></div>` : ''}${seccionLinea()}${seccionCuentas()}${HOY_I < INICIO ? '' : `<div class="sec"><div class="card pulso"><div class="pulso-mes">Cobrado en ${MES[HOY.getMonth()]}</div><div class="pulso-cifra"><b class="num" data-cifra="cob">${$$(cob)}</b><span class="num">de ${$$(tot)}</span></div><div class="barra-p"><i data-barra style="transform:scaleX(${tot ? cob / tot : 0})"></i></div><div class="pulso-pie"><span>Por cobrar en total <b class="num" data-cifra="pen">${$$(pen.length * CUOTA)}</b></span><span class="num" data-cifra-t>${pen.length} mensualidad${pen.length === 1 ? '' : 'es'}</span></div></div></div>
+      ${pen.length && !faltan.length ? '' : `<div class="sec"><div class="sec-t"><h2>Por cobrar</h2><span>Desliza o pulsa Cobrar</span></div><div class="card lista" role="list" id="lista-cobros">${faltan.length ? faltan.map(p => filaCobro(p)).join('') : '<div class="vacio">Nadie debe nada. Buen día.</div>'}</div></div>`}`}
     ${dudas.length ? `<div class="sec"><div class="sec-t"><h2>Dudas de familias</h2></div><div class="card lista">${dudas.map(d => { const s = al(d.al) || hijos(d.resp)[0]; return `<div class="fila ${s ? '' : 'quieta'}" tabindex="0" data-key="d-${d.id}" ${s ? `data-act="abrir" data-id="${esc(s.id)}"` : ''}><span class="cmd-ico">${ico('msg', 18)}</span><div class="fila-c"><b>${esc(d.de)}</b><small style="white-space:normal">${esc(d.t)}</small></div><button class="btn btn-3" data-act="duda" data-d="${d.id}">Leída</button></div>`; }).join('')}</div></div>` : ''}
     ${conSaldo.length ? `<div class="sec"><div class="sec-t"><h2>Saldos a plazos</h2><span class="num">${$$(conSaldo.reduce((m, p) => m + p.total - p.abonado, 0))}</span></div><div class="card lista">${filasPlanes(conSaldo.slice(0, 5))}</div></div>` : ''}`;
   }
-  return barra('Hoy') + `<div class="pag"><h1 class="titulo" data-t>Hoy</h1><p class="subt">${cap(DIA[HOY.getDay()])} ${HOY.getDate()} de ${MES[HOY.getMonth()]}</p>${tarjetaMeta()}${dinero}
+  return barra('Hoy') + `<div class="pag"><h1 class="titulo" data-t>Hoy</h1><p class="subt">${cap(DIA[HOY.getDay()])} ${HOY.getDate()} de ${MES[HOY.getMonth()]}</p>${tarjetaMeta()}${seccionFaltas()}${dinero}${seccionTablon()}
   <div class="sec"><div class="sec-t"><h2>Próximas 3 semanas</h2><a data-act="ver" data-v="calendario">Ver calendario</a></div><div class="card lista">${sem.length ? sem.map(filaEvento).join('') : '<div class="vacio">Sin eventos cerca.</div>'}</div></div>
   <div class="sec"><div class="sec-t"><h2>Listos para examen</h2><span>${ls.length} de ${D.alumnos.length}</span></div><div class="card lista">${ls.length ? ls.map(s => `<div class="fila" tabindex="0" data-key="x-${esc(s.id)}" data-act="abrir" data-id="${esc(s.id)}">${av(s)}<div class="fila-c"><b>${esc(s.n)}</b><small>${BELTS[s.cinta].n} → ${BELTS[s.cinta + 1].n}</small></div></div>`).join('') : '<div class="vacio">Nadie por ahora.</div>'}</div></div></div>`;
 }
@@ -234,9 +238,9 @@ function vCalendario() {
   for (let k = 0; k < 42; k++) { const d = new Date(y, m, 1 - off + k); if (k >= 35 && d.getMonth() !== m) break; cel.push(d); }
   const evs = (d) => D.eventos.filter(e => mismoDia(e.d, d));
   const cobrosDia = (d) => esAdmin() ? D.alumnos.filter(s => s.dia === d.getDate() && estado(s, d.getFullYear() * 12 + d.getMonth()).t !== 'na') : [];
-  const sel = S.calDia, es = evs(sel), cd = cobrosDia(sel);
-  return barra('Calendario') + `<div class="pag"><h1 class="titulo" data-t>Calendario</h1><p class="subt">${esAdmin() ? 'Eventos y días de cobro en un mismo lugar' : 'Eventos de la escuela'}</p><div class="cal"><div class="card"><div class="cal-h"><b>${cap(MES[m])} ${y}</b><div style="display:flex"><button class="ico-btn" data-act="cal-m" data-d="-1" aria-label="Mes anterior">${ico('atras', 20)}</button><button class="ico-btn" data-act="cal-m" data-d="1" aria-label="Mes siguiente">${ico('sig', 20)}</button></div></div><div class="cal-g">${['L','M','M','J','V','S','D'].map(l => `<span>${l}</span>`).join('')}${cel.map(d => { const f = d.getMonth() !== m, ev = evs(d), co = !f && cobrosDia(d).length; return `<button data-act="cal-d" data-f="${d.getTime()}" class="${f ? 'fuera ' : ''}${mismoDia(d, HOY) ? 'hoy ' : ''}${mismoDia(d, sel) ? 'sel' : ''}" aria-label="${d.getDate()} de ${MES[d.getMonth()]}${ev.length ? ', ' + ev.length + ' evento' : ''}"><em class="num">${d.getDate()}</em><span class="puntos">${ev.map(e => `<i style="background:${KC[e.k]}"></i>`).join('')}${co ? `<i style="background:${KC.cobro}"></i>` : ''}</span></button>`; }).join('')}</div></div>
-  <div class="card agenda"><h3>${cap(DIA[sel.getDay()])} ${sel.getDate()} de ${MES[sel.getMonth()]}</h3>${es.map(e => `<button class="agenda-i" data-act="evento" data-e="${esc(e.id)}"><span class="tipo-punto" style="background:${KC[e.k]}"></span><span><b>${esc(e.t)}</b><small>${TIPO[e.k]}${e.l ? ' · ' + esc(e.l) : ''}</small></span></button>`).join('')}${cd.length ? `<div class="agenda-i"><span class="tipo-punto" style="background:${KC.cobro}"></span><div><b>Día de cobro</b><small class="num">${cd.length} alumnos · ${$$(cd.length * CUOTA)}</small></div></div>` : ''}${!es.length && !cd.length ? '<p style="color:var(--t2);font-size:.9375rem;padding:6px 0">Nada este día.</p>' : ''}${esAdmin() ? `<button class="btn btn-2" style="margin-top:10px;width:100%" data-act="evento-nuevo" data-f="${iso(sel)}">Agregar evento</button>` : ''}</div></div></div>`;
+  const sel = S.calDia, es = evs(sel), cd = cobrosDia(sel), nc = sinClase(sel);
+  return barra('Calendario') + `<div class="pag"><h1 class="titulo" data-t>Calendario</h1><p class="subt">${esAdmin() ? 'Eventos y días de cobro en un mismo lugar' : 'Eventos de la escuela'}</p><div class="cal"><div class="card"><div class="cal-h"><b>${cap(MES[m])} ${y}</b><div style="display:flex"><button class="ico-btn" data-act="cal-m" data-d="-1" aria-label="Mes anterior">${ico('atras', 20)}</button><button class="ico-btn" data-act="cal-m" data-d="1" aria-label="Mes siguiente">${ico('sig', 20)}</button></div></div><div class="cal-g">${['L','M','M','J','V','S','D'].map(l => `<span>${l}</span>`).join('')}${cel.map(d => { const f = d.getMonth() !== m, ev = evs(d), co = !f && cobrosDia(d).length; return `<button data-act="cal-d" data-f="${d.getTime()}" class="${f ? 'fuera ' : ''}${mismoDia(d, HOY) ? 'hoy ' : ''}${mismoDia(d, sel) ? 'sel ' : ''}${sinClase(d) ? 'sin' : ''}" aria-label="${d.getDate()} de ${MES[d.getMonth()]}${sinClase(d) ? ', no hay clase' : ''}${ev.length ? ', ' + ev.length + ' evento' : ''}"><em class="num">${d.getDate()}</em><span class="puntos">${ev.map(e => `<i style="background:${KC[e.k]}"></i>`).join('')}${co ? `<i style="background:${KC.cobro}"></i>` : ''}</span></button>`; }).join('')}</div></div>
+  <div class="card agenda"><h3>${cap(DIA[sel.getDay()])} ${sel.getDate()} de ${MES[sel.getMonth()]}</h3>${nc ? `<div class="agenda-i"><span class="tipo-punto" style="background:var(--warn)"></span><div><b>No hay clase</b><small>${esc(nc.t)}</small></div></div>` : ''}${es.map(e => `<button class="agenda-i" data-act="evento" data-e="${esc(e.id)}"><span class="tipo-punto" style="background:${KC[e.k]}"></span><span><b>${esc(e.t)}</b><small>${TIPO[e.k]}${e.l ? ' · ' + esc(e.l) : ''}</small></span></button>`).join('')}${cd.length ? `<div class="agenda-i"><span class="tipo-punto" style="background:${KC.cobro}"></span><div><b>Día de cobro</b><small class="num">${cd.length} alumnos · ${$$(cd.length * CUOTA)}</small></div></div>` : ''}${!es.length && !cd.length && !nc ? '<p style="color:var(--t2);font-size:.9375rem;padding:6px 0">Nada este día.</p>' : ''}${esAdmin() ? `<button class="btn btn-2" style="margin-top:10px;width:100%" data-act="evento-nuevo" data-f="${iso(sel)}">Agregar evento</button>${nc ? `<button class="btn btn-3" style="margin-top:8px;width:100%" data-act="tablon-quitar" data-v="${nc.id}">Sí hay clase</button>` : D.tablon && sel >= HOY ? `<button class="btn btn-3" style="margin-top:8px;width:100%" data-act="sin-clase" data-f="${iso(sel)}">Avisar que no hay clase</button>` : ''}` : ''}</div></div></div>`;
 }
 
 /* ── Familias ── */
@@ -261,8 +265,10 @@ function vMas() {
   const bajo = D.equipo.filter(e => e.stock <= e.min).length;
   return barra('Más') + `<div class="pag"><h1 class="titulo" data-t>Más</h1><p class="subt">${esc(SESION.nombre || SESION.username)}</p><div class="card lista">
   ${fila('clases', 'hoy', 'Clases', D.clases.length + ' horarios')}
+  ${esAdmin() && D.opciones ? `<button class="fila" data-act="formas"><span class="cmd-ico">${ico('banco', 18)}</span><div class="fila-c"><b>Formas de pago</b><small>${resumenFormas()}</small></div>${ico('sig', 16)}</button>` : ''}
   ${esAdmin() ? fila('inventario', 'caja', 'Inventario', bajo ? bajo + ' por surtir' : D.equipo.length + ' artículos') + fila('maestros', 'persona', 'Maestros', D.maestros.length + ' registrados') + fila('movimientos', 'lista', 'Movimientos', 'Cada cobro, abono y corrección') : ''}
   <button class="fila" data-act="cuenta"><span class="cmd-ico">${ico('persona', 18)}</span><div class="fila-c"><b>Mi cuenta</b><small>Nombre y contraseña</small></div>${ico('sig', 16)}</button></div>
+  <div id="tel-c"></div>
   <div class="sec"><div class="card lista"><button class="fila" data-act="tema"><div class="fila-c"><b>Claro / oscuro</b></div></button><button class="fila" data-act="salir"><div class="fila-c"><b style="color:var(--bad)">Cerrar sesión</b></div></button></div></div></div>`;
 }
 const DIAS_CLASE = ['Lunes','Martes','Miércoles','Jueves','Viernes','Sábado'];
@@ -309,8 +315,9 @@ function refrescaIns() {
    <div class="bloque" ${adm ? '' : 'style="margin-top:4px"'}><h3>Grado${adm ? `<button data-act="examen-nuevo" data-id="${esc(s.id)}">Registrar examen</button>` : ''}</h3><div class="grados" aria-hidden="true">${BELTS.map((x, i) => `<i class="${i > s.cinta ? 'nada' : i === s.cinta ? 'ya' : ''}" style="background:${x.f ? `linear-gradient(90deg,${x.c} 60%,${x.f} 60%)` : x.c}"></i>`).join('')}</div>
     <div class="dato"><span>Actual</span><b>${gradoTxt(b)}</b></div>${sig ? `<div class="dato"><span>Siguiente</span><b>${sig.n}</b></div><div class="dato"><span>Próximo examen</span>${px <= HOY ? '<span class="etq e-av">Ya puede presentar</span>' : `<b>${fCorta(px)}</b>`}</div>` : ''}
     ${xs.map(x => { const inner = `<span>${x.cinta !== null ? BELTS[x.cinta].n : esc(x.nombre || 'Examen')}<small>${fLarga(x.d)}</small></span><span class="etq ${x.r === 'Aprobado' ? 'e-ok' : x.r === 'Reprobado' ? 'e-mal' : 'e-neu'}">${esc(x.r)}</span>`; return adm ? `<button class="hist" data-act="examen-editar" data-x="${x.id}">${inner}</button>` : `<div class="hist">${inner}</div>`; }).join('')}</div>
+   ${bloqueRecados(s)}
    <div class="bloque"><h3>Familia<button data-act="alumno-editar" data-id="${esc(s.id)}">Editar</button></h3><div class="dato"><span>${esc(s.par || 'Papá, mamá o tutor')}</span><b>${familia(s.resp) ? `<button class="txt" data-act="padre" data-r="${esc(s.resp)}">${esc(s.tutor)}</button>` : esc(s.tutor)}</b></div>${adm && familia(s.resp) ? `<div class="dato"><span>Cuenta</span><b>${etqCuenta(familia(s.resp))}</b></div>` : ''}<div class="dato"><span>Teléfono</span><b>${tel ? `<a href="tel:${tel}">${telTxt(s.tel)}</a> · <a href="${whats(s.tel)}" target="_blank" rel="noopener">WhatsApp</a>` : `<span class="mal">${s.tel ? esc(s.tel) + ', incompleto' : 'Falta'}</span>`}</b></div>${hrm.length ? `<div class="dato"><span>Hermanos</span><b>${hrm.map(h => `<a data-act="abrir" data-id="${esc(h.id)}" style="cursor:pointer">${esc(nom1(h))}</a>`).join(', ')}</b></div>` : ''}</div>
-   <div class="bloque"><h3>Datos</h3>${s.claseN ? `<div class="dato"><span>Clase</span><b>${esc(s.claseN)} · ${esc(diasTxt(s.claseDias))}</b></div>` : '<div class="dato"><span>Clase</span><b>Sin asignar</b></div>'}${s.nac ? `<div class="dato"><span>Nacimiento</span><b>${fLarga(fechaDe(s.nac))}</b></div>` : ''}<div class="dato"><span>Ingreso</span><b>${fLarga(s.ingreso)}</b></div>${s.sangre ? `<div class="dato"><span>Tipo de sangre</span><b>${esc(s.sangre)}</b></div>` : ''}${s.dir ? `<div class="dato"><span>Dirección</span><b>${esc(s.dir)}</b></div>` : ''}${s.emer || s.telEmer ? `<div class="dato"><span>Emergencias</span><b>${esc([s.emer, s.telEmer].filter(Boolean).join(' · '))}</b></div>` : ''}${s.med ? `<div class="dato"><span>Notas médicas</span><b>${esc(s.med)}</b></div>` : ''}</div>
+   <div class="bloque"><h3>Datos</h3>${s.claseN ? `<div class="dato"><span>Clase</span><b>${esc(s.claseN)} · ${esc(diasTxt(s.claseDias))}</b></div>` : '<div class="dato"><span>Clase</span><b>Sin asignar</b></div>'}${faltasDe(s).length ? `<div class="dato"><span>Avisó que falta</span><b>${faltasTxt(faltasDe(s))}</b></div>` : ''}${s.nac ? `<div class="dato"><span>Nacimiento</span><b>${fLarga(fechaDe(s.nac))}</b></div>` : ''}<div class="dato"><span>Ingreso</span><b>${fLarga(s.ingreso)}</b></div>${s.sangre ? `<div class="dato"><span>Tipo de sangre</span><b>${esc(s.sangre)}</b></div>` : ''}${s.dir ? `<div class="dato"><span>Dirección</span><b>${esc(s.dir)}</b></div>` : ''}${s.emer || s.telEmer ? `<div class="dato"><span>Emergencias</span><b>${esc([s.emer, s.telEmer].filter(Boolean).join(' · '))}</b></div>` : ''}${s.med ? `<div class="dato"><span>Notas médicas</span><b>${esc(s.med)}</b></div>` : ''}</div>
    ${adm ? `<div class="bloque"><button class="btn btn-peligro btn-g" style="margin-top:0" data-act="baja" data-id="${esc(s.id)}">Dar de baja</button></div>` : ''}
   </div>`;
   ins.querySelector('.ins-cuerpo').scrollTop = top;
@@ -415,7 +422,7 @@ main.addEventListener('input', (e) => { if (e.target.id === 'buscar') { S.buscar
 /* ── Hojas de cobros ── */
 ACC.mes = (t) => {
   const [s, i] = parC(t), e = estado(s, i), tit = cap(MES[i % 12]) + ' ' + Math.floor(i / 12), v = s.id;
-  if (e.t === 'pagado') abreHoja(tit, nom1(s), `<div class="dato"><span>Estado</span><span class="etq e-ok">Pagado</span></div><div class="dato"><span>Fecha</span><b>${fLarga(e.f)}</b></div><div class="dato"><span>Monto</span><b class="num">${$$(e.p.total)}</b></div><button class="btn btn-peligro btn-g" data-act="quitar-mes" data-p="${e.p.id}" data-id="${esc(v)}">Quitar este pago</button>`, { volver: v });
+  if (e.t === 'pagado') abreHoja(tit, nom1(s), `<div class="dato"><span>Estado</span><span class="etq e-ok">Pagado</span></div><div class="dato"><span>Fecha</span><b>${fLarga(e.f)}</b></div><div class="dato"><span>Monto</span><b class="num">${$$(e.p.total)}</b></div><div class="dato"><span>Forma de pago</span><b>${esc(formaTxt(e.p))}</b></div><button class="btn btn-1 btn-g" data-act="recibo" data-p="${e.p.id}">${ico('recibo', 18)}Ver recibo</button><button class="btn btn-peligro btn-g" style="margin-top:8px" data-act="quitar-mes" data-p="${e.p.id}" data-id="${esc(v)}">Quitar este pago</button>`, { volver: v });
   else if (e.t === 'na') abreHoja(tit, nom1(s), `<p class="nota-h">No corresponde: ${i < INICIO ? 'las mensualidades empiezan en noviembre de 2026' : 'aún no ingresaba a la escuela'}.</p>`, { volver: v });
   else abreHoja(tit, nom1(s), `<div class="dato"><span>Estado</span>${e.t === 'debe' ? `<span class="etq e-mal">Pendiente</span>` : '<span class="etq e-neu">Por vencer</span>'}</div><div class="dato"><span>Vence</span><b>${fLarga(e.due)}</b></div><button class="btn btn-1 btn-g" data-act="cobrar-mes" data-c="${esc(s.id)}|${i}">Cobrar ${$$(CUOTA)}</button>`, { volver: v });
 };
@@ -436,8 +443,8 @@ ACC['plan-crear'] = (t) => {
   crearPlan(s, cap(c), m); pintar(); abreIns(s.id, null, true);
 };
 ACC['plan-editar'] = (t) => {
-  const p = planPor(t.dataset.p), v = insId;
-  abreHoja(p.concepto, `Abonado ${$$(p.abonado)}`, `${campo('Concepto', `<input id="pl-c" maxlength="50" value="${esc(p.concepto)}" autocomplete="off">`)}${campo('Monto total', `<input id="pl-t" inputmode="decimal" value="${p.total}" autocomplete="off">`)}${FORM_ERR}<button class="btn btn-1 btn-g" data-act="plan-guardar" data-p="${p.id}" data-id="${esc(v)}">Guardar</button><button class="btn btn-peligro btn-g" style="margin-top:8px" data-act="plan-borrar" data-p="${p.id}" data-id="${esc(v)}">Eliminar pago</button>`, { volver: v });
+  const p = planPor(t.dataset.p), v = insId, es = entregasDe(p);
+  abreHoja(p.concepto, `Abonado ${$$(p.abonado)}`, `${campo('Concepto', `<input id="pl-c" maxlength="50" value="${esc(p.concepto)}" autocomplete="off">`)}${campo('Monto total', `<input id="pl-t" inputmode="decimal" value="${p.total}" autocomplete="off">`)}${FORM_ERR}<button class="btn btn-1 btn-g" data-act="plan-guardar" data-p="${p.id}" data-id="${esc(v)}">Guardar</button>${es.length ? `<div class="bloque"><h3>Recibos</h3>${filasEntregas(p)}</div>` : ''}<button class="btn btn-peligro btn-g" style="margin-top:${es.length ? 16 : 8}px" data-act="plan-borrar" data-p="${p.id}" data-id="${esc(v)}">Eliminar pago</button>`, { volver: v });
 };
 ACC['plan-guardar'] = (t) => {
   const p = planPor(t.dataset.p), c = val('pl-c'), m = parseFloat(val('pl-t')), v = t.dataset.id;
@@ -637,7 +644,7 @@ ACC.cuenta = () => {
 };
 ACC['cuenta-nombre'] = (t) => {
   const n = val('c-n'); if (n.length < 2) return errorForm('El nombre es muy corto.');
-  enviarForm(t, async () => { const r = await api('/api/auth/perfil', { method: 'PUT', body: { nombre: n } }); SESION.nombre = r.nombre; guardar('dojang-sesion', SESION); cerrarIns(); pintar(); aviso('Nombre guardado'); });
+  enviarForm(t, async () => { const r = await api('/api/auth/perfil', { method: 'PUT', body: { nombre: n } }); SESION.nombre = r.nombre; guardarSesion(); cerrarIns(); pintar(); aviso('Nombre guardado'); });
 };
 
 /* ── Registrar: una sola caja para cobrar, abonar, crear pagos y eventos ── */
@@ -649,9 +656,13 @@ function interpretar(q) {
     if (!adm) return { items: [] };
     const pen = pendientes().slice(0, 2);
     return { cab: 'Sugerencias', items: [...pen.map(p => ({ ic: 'cobros', t: `Cobrar a ${nom1(p.s)}`, sub: `${cap(MES[p.i % 12])} · ${$$(CUOTA)} · ${textoAtraso(p.dias)}`, run() { cobrar(p.s, p.i); } })),
-      { ic: 'cobros', t: 'Abonar a un pago', sub: 'Escribe nombre y monto: emilio 300', fill: 'emilio 300' }, { ic: 'evento', t: 'Crear un evento', sub: 'Escribe tipo y fecha: fogueo 12 mar', fill: 'fogueo 12 mar' }, { ic: 'persona', t: 'Nuevo alumno', sub: 'Abre el registro', run() { hojaAlumno(null); }, sinPintar: true }] };
+      { ic: 'cobros', t: 'Abonar a un pago', sub: 'Escribe nombre y monto: emilio 300', fill: 'emilio 300' }, { ic: 'evento', t: 'Crear un evento', sub: 'Escribe tipo y fecha: fogueo 12 mar', fill: 'fogueo 12 mar' }, { ic: 'persona', t: 'Nuevo alumno', sub: 'Abre el registro', run() { hojaAlumno(null); }, sinPintar: true }, ...(D.tablon ? [{ ic: 'altavoz', t: 'Avisar a las familias', sub: 'Que no hay clase o un recordatorio', run() { abreAviso(false); }, sinPintar: true }] : [])] };
   }
   let t = norm(raw), fecha = null;
+  if (adm && D.tablon && /^(avis[aoe]|sin clase|no (hay|habra) clase|(hoy|manana) no (hay|habra))/.test(t)) {
+    const sin = /clase|no (hay|habra)/.test(t), dia = new Date(HOY); if (/manana/.test(t)) dia.setDate(dia.getDate() + 1);
+    return { items: [{ ic: sin ? 'calx' : 'altavoz', t: sin ? 'Avisar que no hay clase' : 'Avisar a las familias', sub: sin ? `${cap(cuandoTxt(dia))} · puedes cambiar el día` : 'Lo ven todos los papás en su portal', run() { abreAviso(sin, dia); }, sinPintar: true }] };
+  }
   const mf = t.match(/\b(\d{1,2})\s*(?:de\s+)?(ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)[a-z]*/);
   if (mf) { const mi = MES3.indexOf(mf[2]); fecha = new Date(HOY.getFullYear(), mi, +mf[1]); if (fecha < HOY) fecha = new Date(HOY.getFullYear() + 1, mi, +mf[1]); t = t.replace(mf[0], ' '); }
   if (/\bmanana\b/.test(t)) { fecha = new Date(HOY); fecha.setDate(fecha.getDate() + 1); t = t.replace('manana', ' '); }

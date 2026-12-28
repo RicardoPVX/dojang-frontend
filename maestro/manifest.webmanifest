@@ -1,0 +1,32 @@
+{
+  "id": "/maestro/",
+  "name": "Panel del maestro · MMW MDK La Industrial",
+  "short_name": "Panel MDK",
+  "description": "Alumnos, cobros y eventos de la escuela.",
+  "start_url": "/maestro/",
+  "scope": "/maestro/",
+  "lang": "es-MX",
+  "display": "standalone",
+  "background_color": "#f4f4f1",
+  "theme_color": "#f4f4f1",
+  "icons": [
+    {
+      "src": "/assets/icono-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icono-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/assets/icono-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
